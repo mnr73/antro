@@ -30,7 +30,7 @@ tokens; do not reintroduce card-soup, gradients-as-decoration, or emoji icons.
   --ink:   #eef1f7;     /* primary */
   --body:  #d5dbe6;     /* prose */
   --mut:   #8b94a7;     /* secondary */
-  --faint: #5d6679;     /* tertiary / meta */
+  --faint: #7d879b;     /* tertiary / meta; 4.5:1 on the panel */
 
   /* agent category colours (identity, not decoration) */
   --c-claude: #8b9cff;  /* periwinkle */
@@ -60,7 +60,7 @@ Repo lanes in multi-repo Git reuse the agent palette as repo identity:
 - **Persian/Arabic chat content only:** `Vazirmatn` (400/500), larger line-height (~1.9).
   The UI chrome stays Geist/English.
 - Scale: panel title 20/600; session title 17/600; section head 13/600; body 13–13.5;
-  meta 11–12; code 12. Display numbers 26/600.
+  meta 12 (nothing smaller); code 12. Display numbers 26/600.
 
 ## Geometry & spacing
 

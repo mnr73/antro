@@ -23,7 +23,7 @@ async function sendTestEvent() {
 <template>
     <div class="h-full overflow-y-auto px-6 py-5">
         <h1 class="text-ink text-[20px] font-semibold">Settings</h1>
-        <p class="text-faint mt-1 font-mono text-[11px]">Antro {{ version }}</p>
+        <p class="text-faint mt-1 font-mono text-[12px]">Antro {{ version }}</p>
 
         <section class="border-line mt-5 border-t pt-4">
             <h2 class="text-ink font-semibold">Event bus</h2>

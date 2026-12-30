@@ -11,7 +11,7 @@ const button = cva(
                 ghost: "text-mut hover:bg-panel-2 hover:text-ink",
                 danger: "text-warn hover:bg-warn/10",
             },
-            size: { md: "h-9 px-3.5", sm: "h-7 px-2.5 text-[12px]" },
+            size: { md: "h-9 px-4", sm: "h-8 px-3 text-[12px]" },
         },
         defaultVariants: { variant: "solid", size: "md" },
     },

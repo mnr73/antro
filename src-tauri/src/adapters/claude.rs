@@ -9,7 +9,10 @@ use std::{
 
 use serde_json::{json, Value};
 
-use super::{AgentAdapter, Capabilities, Detection, LaunchConfig, Output, Translator};
+use super::{
+    claude_account, AccountReport, AgentAdapter, Capabilities, Detection, LaunchConfig, Output,
+    Translator,
+};
 use crate::events::{AntroEvent, Decision, Role, ToolStatus};
 
 /// The version the fixtures were recorded with.
@@ -102,6 +105,7 @@ impl AgentAdapter for ClaudeCodeAdapter {
             model_selection: true,
             permissions: true,
             multi_dir: false, // Phase 6
+            account: true,
         }
     }
 
@@ -118,6 +122,10 @@ impl AgentAdapter for ClaudeCodeAdapter {
             supported: version.is_some_and(|v| v >= MIN_VERSION),
             signed_in,
         }
+    }
+
+    fn account(&self) -> Option<Result<AccountReport, String>> {
+        Some(claude_account::fetch(self.base()))
     }
 
     fn command(&self, config: &LaunchConfig) -> Command {
@@ -380,7 +388,7 @@ impl ClaudeTranslator {
             let detail = event["result"].as_str().filter(|s| !s.is_empty());
             let kind = event["subtype"].as_str().unwrap_or("error");
             Some(detail.unwrap_or(kind).to_owned())
-        } else if !self.produced_output {
+        } else if !self.produced_output && event["num_turns"] != 0 {
             // Exit code 0 with nothing to show is a failure (feasibility §3).
             Some("the agent returned no output".into())
         } else {
@@ -552,6 +560,10 @@ mod tests {
             silent.last(),
             Some(Output::TurnEnd { error: Some(_) })
         ));
+        // e.g. /compact: no model turn, so silence is not a failure.
+        let local = translator
+            .line(r#"{"type":"result","subtype":"success","is_error":false,"num_turns":0}"#);
+        assert_eq!(local.last(), Some(&Output::TurnEnd { error: None }));
         let failed = translator.line(
             r#"{"type":"result","subtype":"success","is_error":true,"result":"Not logged in"}"#,
         );

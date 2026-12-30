@@ -1,0 +1,166 @@
+{
+    "initialize": {
+        "models": [
+            {
+                "value": "default",
+                "resolvedModel": "claude-sonnet-5-6",
+                "displayName": "Default (recommended)",
+                "description": "Sonnet 5.6 \u00b7 Most efficient for simpler tasks",
+                "supportsEffort": true,
+                "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"],
+                "supportsAdaptiveThinking": true,
+                "supportsAutoMode": true,
+                "supportsThinkingOff": false
+            },
+            {
+                "value": "opus",
+                "resolvedModel": "claude-opus-5-6",
+                "displayName": "Opus 5.6",
+                "description": "For complex work and everyday tasks",
+                "supportsEffort": true,
+                "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"],
+                "supportsAdaptiveThinking": true,
+                "supportsAutoMode": true,
+                "supportsThinkingOff": false
+            }
+        ],
+        "commands": [
+            {
+                "name": "compact",
+                "description": "Free up context by summarizing the conversation so far",
+                "argumentHint": "<optional custom summarization instructions>"
+            },
+            {
+                "name": "usage",
+                "description": "Show session cost, plan usage, and what's contributing to your limits",
+                "argumentHint": ""
+            },
+            {
+                "name": "context",
+                "description": "Show current context usage",
+                "argumentHint": ""
+            },
+            {
+                "name": "heapdump",
+                "description": "Dump the JS heap to the Desktop; on Linux with no Desktop folder, the home directory",
+                "argumentHint": ""
+            },
+            {
+                "name": "__remote-workflow",
+                "description": "Run the workflow script delivered in this session environment (server-launched sessions only)",
+                "argumentHint": ""
+            }
+        ],
+        "account": {
+            "email": "user@example.test",
+            "organization": "Example",
+            "subscriptionType": "Claude Pro",
+            "apiProvider": "firstParty"
+        }
+    },
+    "get_usage": {
+        "session": {
+            "total_cost_usd": 0,
+            "total_api_duration_ms": 0,
+            "total_duration_ms": 3147,
+            "total_lines_added": 0,
+            "total_lines_removed": 0,
+            "model_usage": {}
+        },
+        "subscription_type": "pro",
+        "rate_limits_available": true,
+        "rate_limits": {
+            "five_hour": {
+                "utilization": 36,
+                "utilization_precise": 35.2,
+                "resets_at": "2026-12-30T19:10:00+00:00",
+                "limit_dollars": null,
+                "used_dollars": null,
+                "remaining_dollars": null,
+                "locked_reason": null
+            },
+            "seven_day": {
+                "utilization": 97,
+                "utilization_precise": 96.6,
+                "resets_at": "2027-01-01T14:00:00+00:00",
+                "limit_dollars": null,
+                "used_dollars": null,
+                "remaining_dollars": null,
+                "locked_reason": null
+            },
+            "cinder_cove": null,
+            "promo_credits": null,
+            "extra_usage": {
+                "is_enabled": false,
+                "monthly_limit": null,
+                "used_credits": null,
+                "utilization": null,
+                "currency": null,
+                "decimal_places": null,
+                "disabled_reason": null,
+                "user_disabled": true,
+                "spend_limit_reached": false,
+                "credits_can_pay": "no",
+                "credits_ever_enabled": true,
+                "daily": null,
+                "weekly": null
+            },
+            "limits": [
+                {
+                    "kind": "session",
+                    "group": "session",
+                    "percent": 36,
+                    "severity": "normal",
+                    "resets_at": "2026-12-30T19:10:00+00:00",
+                    "scope": null,
+                    "is_active": false,
+                    "percent_precise": 35.2
+                },
+                {
+                    "kind": "weekly_all",
+                    "group": "weekly",
+                    "percent": 97,
+                    "severity": "critical",
+                    "resets_at": "2027-01-01T14:00:00+00:00",
+                    "scope": null,
+                    "is_active": true,
+                    "percent_precise": 96.6
+                }
+            ],
+            "meter": {
+                "show_from": 70,
+                "warning": 75,
+                "critical": 90
+            },
+            "seven_day_breakdown": {
+                "as_of": "2026-12-30T19:01:26.000255+00:00",
+                "rows": [
+                    {
+                        "key": "claude_code",
+                        "display_name": "Claude Code",
+                        "percent": 100,
+                        "percent_of_limit": 97
+                    },
+                    {
+                        "key": "chat",
+                        "display_name": "Chats",
+                        "percent": 0,
+                        "percent_of_limit": 0
+                    },
+                    {
+                        "key": "cowork",
+                        "display_name": "Cowork",
+                        "percent": 0,
+                        "percent_of_limit": 0
+                    },
+                    {
+                        "key": "other",
+                        "display_name": "Other",
+                        "percent": 0,
+                        "percent_of_limit": 0
+                    }
+                ]
+            }
+        }
+    }
+}

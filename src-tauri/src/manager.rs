@@ -23,7 +23,7 @@ use crate::{
     events::{AntroEvent, Decision, EventBus, LogLevel, Role, SessionState, ToolStatus},
     permissions::{self, NewRequest},
     sessions::{self, NewSession, Session},
-    supervisor, transcript,
+    supervisor, transcript, usage,
 };
 
 struct Live {
@@ -333,6 +333,22 @@ impl Task {
                     } => {
                         transcript::end_tool(&self.db, &self.session_id, call_id, *status, output)
                             .await?;
+                    }
+                    AntroEvent::Usage {
+                        tokens_in,
+                        tokens_out,
+                        cost,
+                        ..
+                    } => {
+                        usage::record(
+                            &self.db,
+                            &self.session_id,
+                            &self.agent,
+                            *tokens_in,
+                            *tokens_out,
+                            *cost,
+                        )
+                        .await?;
                     }
                     AntroEvent::PermissionRequest {
                         request_id,

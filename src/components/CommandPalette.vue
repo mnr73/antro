@@ -58,7 +58,7 @@ function choose(result: (typeof results.value)[number] | undefined) {
                 autofocus
                 aria-label="Search"
                 placeholder="Search projects and pages…"
-                class="border-line text-ink w-full border-b bg-transparent px-3 py-2 outline-none"
+                class="border-line text-ink focus:border-ring w-full border-b bg-transparent px-3 py-2 outline-none"
             />
         </form>
         <ul class="max-h-72 overflow-y-auto pt-1">
@@ -69,7 +69,7 @@ function choose(result: (typeof results.value)[number] | undefined) {
                     @click="choose(result)"
                 >
                     <span class="text-ink">{{ result.label }}</span>
-                    <span class="text-faint truncate font-mono text-[11px]">{{ result.hint }}</span>
+                    <span class="text-faint truncate font-mono text-[12px]">{{ result.hint }}</span>
                 </button>
             </li>
             <li v-if="results.length === 0" class="text-faint px-3 py-2">No matches</li>

@@ -24,7 +24,18 @@ const { version } = JSON.parse(readFileSync(new URL("./package.json", import.met
 
 export default defineConfig({
     define: { __APP_VERSION__: JSON.stringify(version) },
-    plugins: [vue(), tailwindcss(), Icons({ compiler: "vue3" }), iconsTreeShaking()],
+    plugins: [
+        vue(),
+        tailwindcss(),
+        Icons({
+            compiler: "vue3",
+            // Icons here are decorative; the control around them carries the name.
+            iconCustomizer: (_collection, _icon, props) => {
+                props["aria-hidden"] = "true";
+            },
+        }),
+        iconsTreeShaking(),
+    ],
     resolve: {
         alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
     },

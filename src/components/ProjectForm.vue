@@ -120,7 +120,7 @@ const field =
                     <Button variant="outline" @click="browse">Browse…</Button>
                 </div>
                 <p v-if="info && !info.exists" class="text-warn text-[12px]">Folder not found.</p>
-                <p v-else-if="info" class="text-faint font-mono text-[11px]">
+                <p v-else-if="info" class="text-faint font-mono text-[12px]">
                     <template v-if="info.git">
                         git · {{ info.git.branch ?? "detached HEAD" }} ·
                         {{ info.git.dirtyFiles }} changed

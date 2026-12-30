@@ -59,6 +59,7 @@ export interface AgentInfo {
         modelSelection: boolean;
         permissions: boolean;
         multiDir: boolean;
+        account: boolean;
     };
     detection: {
         installed: boolean;
@@ -100,4 +101,44 @@ export interface PendingPermission {
     input: unknown;
     description: string;
     sessionScope: string | null;
+}
+
+export interface Fact {
+    label: string;
+    value: string;
+}
+
+export interface Meter {
+    label: string;
+    percent: number;
+    resetsAt: string | null;
+    severity: string;
+}
+
+export interface SlashCommand {
+    name: string;
+    description: string;
+    hint: string;
+}
+
+export interface AccountReport {
+    facts: Fact[];
+    meters: Meter[];
+    breakdown: Meter[];
+    models: { id: string; name: string; description: string }[];
+    commands: SlashCommand[];
+    unrecognised: Fact[];
+}
+
+export interface Totals {
+    turns: number;
+    tokensIn: number;
+    tokensOut: number;
+    cost: number;
+}
+
+export interface UsageSummary {
+    lastDay: Totals;
+    lastWeek: Totals;
+    allTime: Totals;
 }

@@ -21,3 +21,8 @@ types or the agent replies in Persian.
 - Chat correctness is a dedicated, tested renderer concern (mixed-direction fixtures).
 - Reference: the Orbit Chat screen shows a Persian user bubble, a Persian agent reply with an
   isolated LTR code chip, and RTL typing in the composer.
+
+## Amendment (2026-12-30)
+`dir="auto"` decides from the first letter only, which broke Persian sentences that open with an
+English term. Chat blocks and the composer now take their direction from the share of RTL letters
+(code excluded).

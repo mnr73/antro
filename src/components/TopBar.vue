@@ -17,7 +17,7 @@ const ui = useUiStore();
         >
             <Search class="size-4" />
             <span>Search projects and pages…</span>
-            <kbd class="border-line ml-auto rounded-md border px-1.5 font-mono text-[11px]">⌘K</kbd>
+            <kbd class="border-line ml-auto rounded-md border px-1.5 font-mono text-[12px]">⌘K</kbd>
         </button>
         <Button class="ml-auto" variant="outline" @click="ui.projectForm = 'new'">
             <Plus class="size-4" /> New project

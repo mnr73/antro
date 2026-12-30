@@ -84,6 +84,11 @@ Adapter recordings (`src-tauri/tests/fixtures/claude/`, sanitized) with
   `control_request` (`can_use_tool`, with `permission_suggestions`); the CLI waits for a
   `control_response`. Applying every suggestion also enables `acceptEdits`, after which `mkdir` and
   `Write` ran unprompted; applying only the `addRules` entry covered just that command.
+- `get_usage` returns plan limits with reset times and `initialize` returns models, commands and
+  account labels, both with no prompt sent. Many `rate_limits` keys are `null` and unnamed in any
+  public doc; whether limit-reset grants appear there is **unverified**.
+- Slash commands sent as user text (`/context`, `/usage`) answer as a synthetic `assistant`
+  message with `num_turns: 0`.
 - `claude auth status` prints JSON with `loggedIn`; Antro reads only that field.
 
 ### 2.2 OpenCode 2.7.0 — native ACP server works

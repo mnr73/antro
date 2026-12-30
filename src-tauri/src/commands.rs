@@ -4,7 +4,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::{
-    adapters::{Capabilities, Detection},
+    adapters::{AccountReport, Capabilities, Detection},
     error::{Error, Result},
     events::{AntroEvent, Decision, LogLevel},
     permissions::{self, PermissionRecord},
@@ -13,6 +13,7 @@ use crate::{
     sessions::{self, NewSession, Session},
     settings,
     transcript::{self, Entry},
+    usage::{self, UsageSummary},
     AppState,
 };
 
@@ -155,4 +156,25 @@ pub async fn pending_permissions(state: State<'_, AppState>) -> Result<Vec<Permi
 #[tauri::command]
 pub async fn permission_log(state: State<'_, AppState>) -> Result<Vec<PermissionRecord>> {
     permissions::recent(&state.db).await
+}
+
+#[tauri::command]
+pub async fn agent_account(state: State<'_, AppState>, agent: String) -> Result<AccountReport> {
+    let adapter = state
+        .sessions
+        .adapters()
+        .iter()
+        .find(|a| a.id() == agent)
+        .cloned()
+        .ok_or(Error::NotFound)?;
+    tauri::async_runtime::spawn_blocking(move || adapter.account())
+        .await
+        .map_err(|e| Error::Invalid(format!("account query failed: {e}")))?
+        .ok_or_else(|| Error::Invalid("this agent has no account report".into()))?
+        .map_err(Error::Invalid)
+}
+
+#[tauri::command]
+pub async fn agent_usage(state: State<'_, AppState>, agent: String) -> Result<UsageSummary> {
+    usage::summary(&state.db, &agent).await
 }

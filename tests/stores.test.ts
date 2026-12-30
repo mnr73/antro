@@ -1,7 +1,8 @@
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { folderName, relativeTime, revealControls } from "@/lib/format";
+import { textDirection } from "@/lib/direction";
+import { folderName, relativeTime, revealControls, timeUntil } from "@/lib/format";
 import { renderMarkdown } from "@/lib/markdown";
 import { useChatStore } from "@/stores/chat";
 import { useEventsStore } from "@/stores/events";
@@ -100,7 +101,7 @@ describe("chat", () => {
 describe("markdown", () => {
     it("keeps mixed-direction text readable and code left to right", () => {
         const html = renderMarkdown("فایل `src/main.ts` را ببین\n\n```ts\nconst a = 1;\n```");
-        expect(html).toContain('<p dir="auto">');
+        expect(html).toContain('<p dir="rtl">');
         expect(html).toContain('<code dir="ltr">src/main.ts</code>');
         expect(html).toMatch(/<pre><code[^>]*dir="ltr"|<pre dir="ltr"/);
     });
@@ -141,5 +142,26 @@ describe("permissions", () => {
 
     it("shows direction overrides instead of applying them", () => {
         expect(revealControls("rm \u202etxt.exe")).toBe("rm \\u202etxt.exe");
+    });
+});
+
+describe("direction", () => {
+    it("treats Persian with English terms as right to left", () => {
+        expect(textDirection("Antro یک workspace برای agentهاست.")).toBe("rtl");
+        expect(textDirection("Run the tests, then commit.")).toBe("ltr");
+        expect(textDirection("The Persian word سلام means hello in this long sentence.")).toBe(
+            "ltr",
+        );
+        expect(renderMarkdown("- فارسی\n- English")).toContain('<li dir="ltr">');
+    });
+});
+
+describe("limits", () => {
+    it("says how long until a reset", () => {
+        const now = Date.parse("2026-12-30T10:00:00Z");
+        expect(timeUntil("2026-12-30T10:20:00Z", now)).toBe("in 20m");
+        expect(timeUntil("2026-12-30T13:05:00Z", now)).toBe("in 3h 5m");
+        expect(timeUntil("2027-01-01T14:00:00Z", now)).toBe("in 2d 4h");
+        expect(timeUntil("2026-12-30T09:00:00Z", now)).toBe("now");
     });
 });

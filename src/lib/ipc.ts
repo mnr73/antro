@@ -6,6 +6,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 
 import type { AntroEvent, Decision } from "@/types/events";
 import type {
+    AccountReport,
     AgentInfo,
     Entry,
     NewSession,
@@ -14,6 +15,7 @@ import type {
     Project,
     ProjectInput,
     Session,
+    UsageSummary,
 } from "@/types/models";
 
 function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -39,6 +41,8 @@ export const ipc = {
     inspectPath: (path: string) => call<PathInfo>("inspect_path", { path }),
     listSessions: () => call<Session[]>("list_sessions"),
     listAgents: () => call<AgentInfo[]>("list_agents"),
+    agentAccount: (agent: string) => call<AccountReport>("agent_account", { agent }),
+    agentUsage: (agent: string) => call<UsageSummary>("agent_usage", { agent }),
     createSession: (input: NewSession) => call<Session>("create_session", { input }),
     sendMessage: (sessionId: string, text: string) =>
         call<void>("send_message", { sessionId, text }),

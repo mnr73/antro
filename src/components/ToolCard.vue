@@ -40,7 +40,7 @@ const STATUS = {
             <span class="text-mut min-w-0 flex-1 truncate font-mono text-[12px]" dir="ltr">
                 {{ target }}
             </span>
-            <span class="text-faint text-[11.5px]">{{ STATUS[tool.status].label }}</span>
+            <span class="text-faint text-[12px]">{{ STATUS[tool.status].label }}</span>
         </summary>
         <div class="border-line bg-code border-t px-3 py-2 font-mono text-[12px]" dir="ltr">
             <pre class="text-mut max-h-40 overflow-auto whitespace-pre-wrap">{{

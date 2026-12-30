@@ -6,8 +6,10 @@ import StatusPill from "@/components/StatusPill.vue";
 import ToolCard from "@/components/ToolCard.vue";
 import Button from "@/components/ui/Button.vue";
 import { agentIdentity } from "@/lib/agents";
+import { textDirection } from "@/lib/direction";
 import { errorMessage, ipc, openExternal } from "@/lib/ipc";
 import { renderMarkdown } from "@/lib/markdown";
+import { useAccountStore } from "@/stores/account";
 import { useAgentsStore } from "@/stores/agents";
 import { useChatStore } from "@/stores/chat";
 import { usePermissionsStore } from "@/stores/permissions";
@@ -37,6 +39,29 @@ const draft = computed({
     set: (value) => (chat.drafts[ui.activeSessionId ?? ""] = value),
 });
 const confirmingDelete = ref(false);
+
+const account = useAccountStore();
+const highlighted = ref(0);
+const dismissed = ref(false);
+/** The command name being typed, or `null` when the menu should stay closed. */
+const typed = computed(() => /^\/([\w:-]*)$/.exec(draft.value)?.[1] ?? null);
+const commands = computed(() => {
+    const needle = typed.value;
+    if (needle === null || dismissed.value || !session.value) return [];
+    const all = account.entry(session.value.agent).report?.commands ?? [];
+    const starts = all.filter((c) => c.name.startsWith(needle));
+    const contains = all.filter((c) => !c.name.startsWith(needle) && c.name.includes(needle));
+    return [...starts, ...contains].slice(0, 8);
+});
+watch(typed, (value) => {
+    highlighted.value = 0;
+    if (value === null) dismissed.value = false;
+    else if (session.value) void account.load(session.value.agent);
+});
+
+function complete(name: string) {
+    draft.value = `/${name} `;
+}
 /** Follow the stream only while the reader is at the bottom. */
 let pinned = true;
 
@@ -97,6 +122,22 @@ async function send() {
 }
 
 function onKeydown(e: KeyboardEvent) {
+    const count = commands.value.length;
+    if (count) {
+        const current = commands.value[highlighted.value];
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            const step = e.key === "ArrowDown" ? 1 : -1;
+            highlighted.value = (highlighted.value + step + count) % count;
+            return;
+        }
+        if (e.key === "Escape") return void (dismissed.value = true);
+        // Enter on a fully typed command falls through and sends it.
+        if (e.key === "Tab" || (e.key === "Enter" && current.name !== typed.value)) {
+            e.preventDefault();
+            return complete(current.name);
+        }
+    }
     if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
     e.preventDefault();
     void send();
@@ -153,7 +194,7 @@ const remove = () =>
                     <div
                         v-else-if="entry.role === 'user'"
                         class="bg-panel-2 rounded-card prose-chat text-ink max-w-[85%] self-end px-3.5 py-2 whitespace-pre-wrap"
-                        dir="auto"
+                        :dir="textDirection(entry.content)"
                     >
                         {{ entry.content }}
                     </div>
@@ -176,15 +217,40 @@ const remove = () =>
         </div>
 
         <form class="border-line border-t px-6 py-3" @submit.prevent="send">
+            <ul
+                v-if="commands.length"
+                class="bg-panel border-line-2 rounded-card mx-auto mb-2 max-w-[732px] border p-1.5"
+                role="listbox"
+                aria-label="Commands"
+            >
+                <li v-for="(c, i) in commands" :key="c.name">
+                    <button
+                        type="button"
+                        role="option"
+                        :aria-selected="i === highlighted"
+                        class="rounded-control flex w-full items-baseline gap-3 px-3 py-1.5 text-left"
+                        :class="i === highlighted && 'bg-panel-2'"
+                        @mouseenter="highlighted = i"
+                        @click="complete(c.name)"
+                    >
+                        <span class="text-ink shrink-0 font-mono">/{{ c.name }}</span>
+                        <span class="text-faint truncate text-[12px]">{{ c.description }}</span>
+                    </button>
+                </li>
+            </ul>
             <div
-                class="bg-panel-2 border-line rounded-card mx-auto flex max-w-[732px] gap-2 border p-2"
+                class="bg-panel-2 border-line rounded-card focus-within:border-ring mx-auto flex max-w-[732px] gap-2 border p-2"
             >
                 <textarea
                     v-model="draft"
                     rows="2"
-                    dir="auto"
+                    :dir="textDirection(draft)"
                     aria-label="Message"
-                    :placeholder="resumable ? 'Send a message to resume…' : 'Message the agent…'"
+                    :placeholder="
+                        resumable
+                            ? 'Send a message to resume…'
+                            : 'Message the agent, or / for commands…'
+                    "
                     class="prose-chat text-ink min-w-0 flex-1 resize-none bg-transparent px-2 py-1 outline-none"
                     @keydown="onKeydown"
                 />

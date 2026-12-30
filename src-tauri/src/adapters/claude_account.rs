@@ -1,0 +1,290 @@
+//! Claude Code's account data, asked for over the control protocol. No prompt is sent,
+//! so nothing is spent, and the CLI does its own authentication (ADR 0003).
+
+use std::{
+    collections::HashMap,
+    io::{BufRead, BufReader, Write},
+    process::{Command, Stdio},
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+
+use serde_json::{json, Value};
+
+use super::{AccountReport, Fact, Meter, NamedItem, SlashCommand};
+
+const TIMEOUT: Duration = Duration::from_secs(30);
+const REQUESTS: [&str; 2] = ["initialize", "get_usage"];
+
+/// Keys of `rate_limits` that are either shown or deliberately ignored.
+const KNOWN_LIMITS: [&str; 9] = [
+    "five_hour",
+    "seven_day",
+    "extra_usage",
+    "limits",
+    "meter",
+    "spend",
+    "member_dashboard_available",
+    "seven_day_breakdown",
+    "model_scoped",
+];
+
+/// `command` must already point at the CLI.
+pub fn fetch(mut command: Command) -> Result<AccountReport, String> {
+    command
+        // Neutral folder and no settings: no project's hooks should run for this.
+        .current_dir(std::env::temp_dir())
+        .args([
+            "-p",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--strict-mcp-config",
+            "--setting-sources",
+            "",
+            "--no-session-persistence",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("could not start the CLI: {e}"))?;
+    let answers = ask(&mut child);
+    let _ = child.kill();
+    let _ = child.wait();
+    let answers = answers?;
+    let initialize = answers.get("initialize").ok_or("the CLI did not answer")?;
+    Ok(parse(initialize, answers.get("get_usage")))
+}
+
+fn ask(child: &mut std::process::Child) -> Result<HashMap<String, Value>, String> {
+    let mut stdin = child.stdin.take().ok_or("no stdin")?;
+    let stdout = child.stdout.take().ok_or("no stdout")?;
+    for subtype in REQUESTS {
+        let request = json!({
+            "type": "control_request",
+            "request_id": subtype,
+            "request": { "subtype": subtype },
+        });
+        writeln!(stdin, "{request}").map_err(|e| e.to_string())?;
+    }
+    let (tx, rx) = mpsc::channel();
+    // Ends when the pipe closes, which killing the child guarantees.
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let deadline = Instant::now() + TIMEOUT;
+    let mut answers = HashMap::new();
+    let mut seen = 0;
+    while seen < REQUESTS.len() {
+        let wait = deadline.saturating_duration_since(Instant::now());
+        let Ok(line) = rx.recv_timeout(wait) else {
+            break;
+        };
+        let Ok(event) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if event["type"] != "control_response" {
+            continue;
+        }
+        seen += 1;
+        let response = &event["response"];
+        if response["subtype"] == "success" {
+            if let Some(id) = response["request_id"].as_str() {
+                answers.insert(id.to_owned(), response["response"].clone());
+            }
+        }
+    }
+    Ok(answers)
+}
+
+fn text(value: &Value) -> String {
+    value.as_str().unwrap_or_default().to_owned()
+}
+
+fn fact(label: &str, value: impl Into<String>) -> Fact {
+    Fact {
+        label: label.into(),
+        value: value.into(),
+    }
+}
+
+fn severity(percent: f64) -> String {
+    match percent {
+        p if p >= 90.0 => "critical",
+        p if p >= 75.0 => "warning",
+        _ => "normal",
+    }
+    .into()
+}
+
+fn meter(label: impl Into<String>, percent: f64, item: &Value) -> Meter {
+    Meter {
+        label: label.into(),
+        percent,
+        resets_at: item["resets_at"].as_str().map(str::to_owned),
+        severity: item["severity"]
+            .as_str()
+            .map_or_else(|| severity(percent), str::to_owned),
+    }
+}
+
+fn limit_label(limit: &Value) -> String {
+    let base = match limit["kind"].as_str().unwrap_or_default() {
+        "session" => "Current session (5 hours)".to_owned(),
+        "weekly_all" => "This week, all models".to_owned(),
+        other => other.replace('_', " "),
+    };
+    match &limit["scope"] {
+        Value::Null => base,
+        Value::String(scope) => format!("{base} · {scope}"),
+        scope => match scope["model"]["display_name"].as_str() {
+            Some(model) => format!("{base} · {model}"),
+            None => format!("{base} · {scope}"),
+        },
+    }
+}
+
+fn parse(initialize: &Value, usage: Option<&Value>) -> AccountReport {
+    let mut report = AccountReport::default();
+    let account = &initialize["account"];
+    for (label, key) in [
+        ("Signed in as", "email"),
+        ("Organisation", "organization"),
+        ("Plan", "subscriptionType"),
+        ("API provider", "apiProvider"),
+    ] {
+        if let Some(value) = account[key].as_str() {
+            report.facts.push(fact(label, value));
+        }
+    }
+    report.models = initialize["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| NamedItem {
+            id: text(&m["value"]),
+            name: text(&m["displayName"]),
+            description: text(&m["description"]),
+        })
+        .collect();
+    report.commands = initialize["commands"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|c| SlashCommand {
+            name: text(&c["name"]),
+            description: text(&c["description"]),
+            hint: text(&c["argumentHint"]),
+        })
+        // Internal plumbing is prefixed with underscores.
+        .filter(|c| !c.name.is_empty() && !c.name.starts_with('_'))
+        .collect();
+
+    let Some(limits) = usage.map(|u| &u["rate_limits"]) else {
+        return report;
+    };
+    match limits["limits"].as_array() {
+        Some(list) => {
+            report.meters = list
+                .iter()
+                .filter_map(|l| Some(meter(limit_label(l), l["percent"].as_f64()?, l)))
+                .collect();
+        }
+        None => {
+            for (key, label) in [
+                ("five_hour", "Current session (5 hours)"),
+                ("seven_day", "This week"),
+            ] {
+                if let Some(percent) = limits[key]["utilization"].as_f64() {
+                    report.meters.push(meter(label, percent, &limits[key]));
+                }
+            }
+        }
+    }
+    report.breakdown = limits["seven_day_breakdown"]["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| {
+            Some(Meter {
+                label: text(&r["display_name"]),
+                percent: r["percent"].as_f64()?,
+                resets_at: None,
+                severity: "normal".into(),
+            })
+        })
+        .collect();
+    if let Some(enabled) = limits["extra_usage"]["is_enabled"].as_bool() {
+        report.facts.push(fact(
+            "Extra usage credits",
+            if enabled { "On" } else { "Off" },
+        ));
+    }
+    // Grants and promotions appear under keys that are null until they apply. Show
+    // them raw rather than guess at their meaning.
+    if let Some(map) = limits.as_object() {
+        report.unrecognised = map
+            .iter()
+            .filter(|(k, v)| !v.is_null() && !KNOWN_LIMITS.contains(&k.as_str()))
+            .map(|(k, v)| fact(k, v.to_string()))
+            .collect();
+    }
+    report
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FIXTURE: &str = include_str!("../../tests/fixtures/claude/account.json");
+
+    #[test]
+    fn recorded_answers_become_a_report() {
+        let data: Value = serde_json::from_str(FIXTURE).unwrap();
+        let report = parse(&data["initialize"], Some(&data["get_usage"]));
+        let labels: Vec<_> = report.meters.iter().map(|m| m.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            ["Current session (5 hours)", "This week, all models"]
+        );
+        assert_eq!(report.meters[1].severity, "critical");
+        assert!(report.meters[1].resets_at.is_some());
+        assert!(report.commands.iter().any(|c| c.name == "usage"));
+        assert!(!report.commands.iter().any(|c| c.name.starts_with('_')));
+        assert!(!report.models.is_empty());
+        assert!(report.unrecognised.is_empty());
+    }
+
+    #[test]
+    fn unknown_grants_are_surfaced_and_missing_usage_is_fine() {
+        let usage = json!({ "rate_limits": {
+            "five_hour": { "utilization": 80 },
+            "promo_credits": { "amount": 1 },
+        }});
+        let report = parse(&json!({}), Some(&usage));
+        assert_eq!(report.meters[0].severity, "warning");
+        assert_eq!(report.unrecognised[0].label, "promo_credits");
+        assert_eq!(parse(&json!({}), None), AccountReport::default());
+    }
+
+    /// Needs a signed-in CLI but sends no prompt: `cargo test live_account -- --ignored`.
+    #[test]
+    #[ignore = "needs a signed-in Claude Code"]
+    fn live_account() {
+        use crate::adapters::{claude::ClaudeCodeAdapter, AgentAdapter};
+        let report = ClaudeCodeAdapter::default().account().unwrap().unwrap();
+        assert!(!report.meters.is_empty());
+        assert!(!report.models.is_empty());
+        assert!(!report.commands.is_empty());
+        let names: Vec<_> = report.unrecognised.iter().map(|f| &f.label).collect();
+        println!("unrecognised: {names:?}");
+    }
+}

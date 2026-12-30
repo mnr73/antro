@@ -77,7 +77,7 @@ async function decide(decision: Decision) {
                 Reject
             </Button>
         </div>
-        <p v-if="request.sessionScope" class="text-faint mt-2 text-[11.5px]">
+        <p v-if="request.sessionScope" class="text-faint mt-2 text-[12px]">
             For session allows
             <span class="font-mono break-all" dir="ltr">{{
                 revealControls(request.sessionScope)

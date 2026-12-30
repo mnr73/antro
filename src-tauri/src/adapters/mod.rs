@@ -4,6 +4,7 @@
 //! ACP client (Phase 4) needs a handshake and will widen the trait.
 
 pub mod claude;
+mod claude_account;
 
 use std::{path::PathBuf, process::Command};
 
@@ -21,6 +22,55 @@ pub struct Capabilities {
     /// Antro can answer the agent's permission prompts.
     pub permissions: bool,
     pub multi_dir: bool,
+    /// Has an account report (plan limits, models, commands).
+    pub account: bool,
+}
+
+/// An agent's account as it describes it. Generic on purpose: each adapter fills in
+/// what its CLI offers and the UI renders it without knowing which agent it is.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountReport {
+    pub facts: Vec<Fact>,
+    /// Plan limits.
+    pub meters: Vec<Meter>,
+    /// What the usage consisted of.
+    pub breakdown: Vec<Meter>,
+    pub models: Vec<NamedItem>,
+    pub commands: Vec<SlashCommand>,
+    /// Data the CLI sent that the adapter does not understand yet.
+    pub unrecognised: Vec<Fact>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Fact {
+    pub label: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Meter {
+    pub label: String,
+    pub percent: f64,
+    /// RFC 3339, as received.
+    pub resets_at: Option<String>,
+    /// `normal`, `warning` or `critical`.
+    pub severity: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct NamedItem {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SlashCommand {
+    pub name: String,
+    pub description: String,
+    pub hint: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -66,6 +116,10 @@ pub trait AgentAdapter: Send + Sync {
     fn capabilities(&self) -> Capabilities;
     /// Blocking: runs the CLI.
     fn detect(&self) -> Detection;
+    /// Blocking. `None` if the agent has nothing to report. Must not start a model turn.
+    fn account(&self) -> Option<Result<AccountReport, String>> {
+        None
+    }
     fn command(&self, config: &LaunchConfig) -> Command;
     /// One user turn, newline terminated.
     fn encode_input(&self, text: &str) -> String;

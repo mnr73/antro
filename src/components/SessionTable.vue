@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import StatusPill from "@/components/StatusPill.vue";
+import Button from "@/components/ui/Button.vue";
 import { agentIdentity } from "@/lib/agents";
 import { relativeTime } from "@/lib/format";
 import { useSessionsStore } from "@/stores/sessions";
@@ -10,16 +11,17 @@ const ui = useUiStore();
 </script>
 
 <template>
-    <p v-if="store.sessions.length === 0" class="text-faint py-3">
-        No sessions yet. Start one with New session.
-    </p>
+    <div v-if="store.sessions.length === 0" class="flex flex-col items-start gap-3 py-3">
+        <p class="text-mut">No sessions yet. A session is one conversation with an agent.</p>
+        <Button variant="outline" size="sm" @click="ui.newSessionFor = ''">New session</Button>
+    </div>
     <table v-else class="w-full text-left">
-        <thead class="text-faint text-[11.5px]">
+        <thead class="text-faint text-[12px]">
             <tr class="border-line border-b">
-                <th class="py-2 font-medium">Session</th>
+                <th class="py-2 pl-3 font-medium">Session</th>
                 <th class="font-medium">Agent</th>
                 <th class="font-medium">Status</th>
-                <th class="text-right font-medium">Last activity</th>
+                <th class="pr-3 text-right font-medium">Last activity</th>
             </tr>
         </thead>
         <tbody>
@@ -29,12 +31,12 @@ const ui = useUiStore();
                 class="border-line hover:bg-panel-2 cursor-pointer border-b"
                 @click="ui.openSession(session.id)"
             >
-                <td class="py-2">
+                <td class="py-2.5 pl-3">
                     <!-- Keyboard access; its click bubbles to the row. -->
                     <button type="button" class="text-ink" dir="auto">
                         {{ session.title }}
                     </button>
-                    <div class="text-mut text-[11.5px]">{{ session.projectName }}</div>
+                    <div class="text-mut text-[12px]">{{ session.projectName }}</div>
                 </td>
                 <td>
                     <span class="inline-flex items-center gap-2">
@@ -46,7 +48,7 @@ const ui = useUiStore();
                     </span>
                 </td>
                 <td><StatusPill :state="session.state" /></td>
-                <td class="text-faint text-right font-mono text-[11.5px]">
+                <td class="text-faint pr-3 text-right font-mono text-[12px]">
                     {{ relativeTime(session.lastActivityAt) }}
                 </td>
             </tr>

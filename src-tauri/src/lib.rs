@@ -11,6 +11,7 @@ pub mod sessions;
 pub mod settings;
 pub mod supervisor;
 pub mod transcript;
+pub mod usage;
 
 mod commands;
 
@@ -81,6 +82,8 @@ pub fn run() {
             commands::respond_permission,
             commands::pending_permissions,
             commands::permission_log,
+            commands::agent_account,
+            commands::agent_usage,
             commands::get_setting,
             commands::set_setting,
             commands::emit_test_event,

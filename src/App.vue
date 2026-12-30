@@ -17,6 +17,7 @@ import Chat from "@/views/Chat.vue";
 import Dashboard from "@/views/Dashboard.vue";
 import Placeholder from "@/views/Placeholder.vue";
 import Projects from "@/views/Projects.vue";
+import Providers from "@/views/Providers.vue";
 import Sessions from "@/views/Sessions.vue";
 import Settings from "@/views/Settings.vue";
 
@@ -54,15 +55,11 @@ useEventListener("keydown", (e: KeyboardEvent) => {
                 <Sessions v-else-if="ui.view === 'sessions'" />
                 <Settings v-else-if="ui.view === 'settings'" />
                 <Chat v-else-if="ui.view === 'chat'" />
-                <Placeholder
-                    v-else-if="ui.view === 'machines'"
-                    title="Machines"
-                    note="Remote machines over SSH come in a later phase."
-                />
+                <Providers v-else-if="ui.view === 'providers'" />
                 <Placeholder
                     v-else
-                    title="Providers"
-                    note="Providers and models arrive with the OpenCode and Codex adapters."
+                    title="Machines"
+                    note="Remote machines over SSH come in a later phase."
                 />
             </main>
         </div>

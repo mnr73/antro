@@ -144,6 +144,15 @@ can't fork; hide "approve for session" if not supported).
     timeout). No native agent loop.
   - `CustomCliAdapter`: PTY fallback for arbitrary CLIs (last resort; no structured events).
 
+### Account report
+
+`AgentAdapter::account()` is optional and returns one generic shape (facts, limit meters,
+breakdown, models, slash commands, unrecognised data) that the Providers screen renders without
+knowing the agent. A new provider fills in what its CLI offers. Claude Code answers this over the
+control protocol (`initialize`, `get_usage`) without a model turn. The registry of adapters is the
+extension point; there is no separate factory, since adapters are built once and hold no state.
+Token totals in `usage_records` are Antro's own count from `usage` events.
+
 ## 5. Storage (SQLite)
 
 ```text

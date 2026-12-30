@@ -17,3 +17,17 @@ export function revealControls(text: string): string {
         (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
     );
 }
+
+const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+export const compactNumber = (value: number) => compact.format(value);
+
+/** "in 3h 20m", for a limit that resets at `iso`. */
+export function timeUntil(iso: string, now = Date.now()): string {
+    const minutes = Math.round((Date.parse(iso) - now) / 60_000);
+    if (Number.isNaN(minutes)) return iso;
+    if (minutes <= 0) return "now";
+    const days = Math.floor(minutes / 1440);
+    const hours = Math.floor((minutes % 1440) / 60);
+    if (days) return `in ${days}d ${hours}h`;
+    return hours ? `in ${hours}h ${minutes % 60}m` : `in ${minutes}m`;
+}
