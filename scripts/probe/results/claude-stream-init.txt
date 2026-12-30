@@ -1,0 +1,7 @@
+# Captured 2026-12-30 on the dev machine (Linux). Claude Code 2.1.358.
+# Command: claude -p "Reply with exactly: OK" --output-format stream-json --verbose --max-turns 1
+# First event (tools/slash_commands trimmed for brevity):
+{"type":"system","subtype":"init","cwd":"/tmp/opencode/antro-probe","session_id":"25b39032-4fba-458b-8a4c-bf9c75a4ff45","tools":["Task","Bash","Edit","Read","Write","WebSearch","Skill","..."],"model":"claude-sonnet-5-6","permissionMode":"default","apiKeySource":"none","claude_code_version":"2.1.358","output_style":"default","mcp_servers":[{"name":"claude.ai Claude Docs","status":"connected","source":"claudeai"}]}
+# Key observations:
+#  - typed init event carries session_id, tools, model, permissionMode -> enough to drive the UI
+#  - apiKeySource:"none" => the CLI uses its own stored (subscription) auth; Antro never sees a token

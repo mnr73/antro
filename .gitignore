@@ -1,0 +1,36 @@
+# Rust / Tauri
+/target/
+**/src-tauri/target/
+Cargo.lock.bak
+
+# Node / frontend
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# Tauri
+**/gen/schemas/
+
+# Env / secrets (never commit credentials)
+.env
+.env.*
+*.pem
+*.key
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Logs / local data
+*.log
+/data/
+*.sqlite
+*.sqlite3
+*.db
+
+# Probe captures (keep results/*.txt, ignore raw scratch)
+scripts/probe/scratch/

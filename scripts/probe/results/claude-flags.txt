@@ -1,0 +1,34 @@
+  --add-dir <directories...>            More directories Claude can access
+  --allowedTools, --allowed-tools <tools...>
+  --bg, --background                    Start the session in the background and
+                                        --resume <session-id>, continues that
+                                        --append-system-prompt[-file], --add-dir
+                                        (CLAUDE.md dirs), --mcp-config,
+                                        --resume <id> to pick the session)
+  --disallowedTools, --disallowed-tools <tools...>
+  --fork-session                        When resuming, create a new session ID
+                                        with --resume or --continue)
+                                        --print and --output-format=stream-json)
+                                        --output-format=stream-json)
+  --include-partial-messages            Include partial message chunks as they
+                                        --output-format=stream-json)
+  --input-format <format>               Input format (only works with --print):
+  --mcp-config <configs...>             Load MCP servers from JSON files or
+                                        (shown in the prompt box, /resume
+                                        be resumed (only works with --print)
+  --output-format <format>              Output format (only works with --print):
+  --permission-mode <mode>              Permission mode to use for the session
+  --permission-prompts <target>         Who answers permission prompts with
+                                        with --input-format=stream-json and
+                                        --output-format=stream-json)
+                                        --strict-mcp-config to skip MCP servers
+                                        working directories (--add-dir
+  -r, --resume [value]                  Resume a conversation by session ID or
+  --session-id <uuid>                   Use a specific session ID for the
+  --strict-mcp-config                   Only use built-in MCP servers and those
+                                        from --mcp-config, ignoring all other
+                                        every request and resume. on (the
+                                        resume sends the record as-is, even when
+                                        `claude --bg` prints and `claude agents`
+                                        `claude --resume` lists it. Works on
+                                        <id>` opens it again, `claude --resume`
