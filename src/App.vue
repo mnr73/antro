@@ -4,12 +4,15 @@ import { onMounted } from "vue";
 
 import CommandPalette from "@/components/CommandPalette.vue";
 import IconRail from "@/components/IconRail.vue";
+import NewSessionDialog from "@/components/NewSessionDialog.vue";
 import ProjectForm from "@/components/ProjectForm.vue";
 import TopBar from "@/components/TopBar.vue";
+import { useAgentsStore } from "@/stores/agents";
 import { useEventsStore } from "@/stores/events";
 import { useProjectsStore } from "@/stores/projects";
 import { useSessionsStore } from "@/stores/sessions";
 import { useUiStore } from "@/stores/ui";
+import Chat from "@/views/Chat.vue";
 import Dashboard from "@/views/Dashboard.vue";
 import Placeholder from "@/views/Placeholder.vue";
 import Projects from "@/views/Projects.vue";
@@ -22,12 +25,13 @@ onMounted(() => {
     void useEventsStore().start();
     void useProjectsStore().load();
     void useSessionsStore().load();
+    void useAgentsStore().load();
 });
 
 useEventListener("keydown", (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (ui.projectForm === null) ui.paletteOpen = !ui.paletteOpen;
+        if (ui.projectForm === null && ui.newSessionFor === null) ui.paletteOpen = !ui.paletteOpen;
     }
 });
 </script>
@@ -44,6 +48,7 @@ useEventListener("keydown", (e: KeyboardEvent) => {
                 <Projects v-else-if="ui.view === 'projects'" />
                 <Sessions v-else-if="ui.view === 'sessions'" />
                 <Settings v-else-if="ui.view === 'settings'" />
+                <Chat v-else-if="ui.view === 'chat'" />
                 <Placeholder
                     v-else-if="ui.view === 'machines'"
                     title="Machines"
@@ -58,5 +63,6 @@ useEventListener("keydown", (e: KeyboardEvent) => {
         </div>
         <CommandPalette />
         <ProjectForm />
+        <NewSessionDialog />
     </div>
 </template>

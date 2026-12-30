@@ -1,0 +1,634 @@
+//! Session lifecycle: one agent process per active session, one task owning it.
+
+use std::{
+    collections::HashMap,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex, MutexGuard, PoisonError,
+    },
+    time::Duration,
+};
+
+use sqlx::SqlitePool;
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    process::Child,
+    sync::{mpsc, oneshot},
+    task::JoinHandle,
+};
+
+use crate::{
+    adapters::{AgentAdapter, LaunchConfig, Output, Translator},
+    error::{Error, Result},
+    events::{AntroEvent, EventBus, LogLevel, Role, SessionState, ToolStatus},
+    sessions::{self, NewSession, Session},
+    supervisor, transcript,
+};
+
+struct Live {
+    generation: u64,
+    input: mpsc::UnboundedSender<String>,
+    stop: oneshot::Sender<()>,
+    task: JoinHandle<()>,
+}
+
+type LiveMap = Arc<Mutex<HashMap<String, Live>>>;
+
+fn locked(map: &LiveMap) -> MutexGuard<'_, HashMap<String, Live>> {
+    map.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub struct SessionManager {
+    db: SqlitePool,
+    bus: EventBus,
+    adapters: Vec<Arc<dyn AgentAdapter>>,
+    live: LiveMap,
+    generation: AtomicU64,
+    /// Serialises send, stop and delete so they cannot interleave.
+    ops: tokio::sync::Mutex<()>,
+}
+
+impl SessionManager {
+    pub fn new(db: SqlitePool, bus: EventBus, adapters: Vec<Arc<dyn AgentAdapter>>) -> Self {
+        Self {
+            db,
+            bus,
+            adapters,
+            live: LiveMap::default(),
+            generation: AtomicU64::new(0),
+            ops: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    pub fn adapters(&self) -> &[Arc<dyn AgentAdapter>] {
+        &self.adapters
+    }
+
+    fn adapter(&self, id: &str) -> Result<Arc<dyn AgentAdapter>> {
+        self.adapters
+            .iter()
+            .find(|a| a.id() == id)
+            .cloned()
+            .ok_or_else(|| Error::Invalid(format!("agent '{id}' is not supported yet")))
+    }
+
+    pub async fn create(&self, new: NewSession) -> Result<Session> {
+        self.adapter(&new.agent)?;
+        sessions::create(&self.db, new).await
+    }
+
+    /// Sends one user turn, starting or resuming the agent process if needed.
+    pub async fn send(&self, session_id: &str, text: &str) -> Result<()> {
+        if text.trim().is_empty() {
+            return Err(Error::Invalid("message is empty".into()));
+        }
+        let _guard = self.ops.lock().await;
+        let session = sessions::get(&self.db, session_id).await?;
+        if session.state == "running" {
+            return Err(Error::Invalid("the agent is still working".into()));
+        }
+        let adapter = self.adapter(&session.agent)?;
+        let session_task = Task::new(self.db.clone(), self.bus.clone(), &session);
+
+        let message_id = uuid::Uuid::new_v4().to_string();
+        transcript::add_message(&self.db, session_id, &message_id, Role::User, text).await?;
+        self.bus.publish(AntroEvent::MessageComplete {
+            session_id: session_id.into(),
+            message_id,
+            role: Role::User,
+            content: text.into(),
+        });
+        session_task.set_state(SessionState::Running).await?;
+
+        let line = adapter.encode_input(text);
+        let delivered = locked(&self.live)
+            .get(session_id)
+            .is_some_and(|l| l.input.send(line.clone()).is_ok());
+        if delivered {
+            return Ok(());
+        }
+
+        let config = LaunchConfig {
+            cwd: session.cwd.clone().into(),
+            model: session.model.clone(),
+            resume: session.native_session_id.clone(),
+        };
+        let child = match supervisor::spawn(adapter.command(&config)) {
+            Ok(child) => child,
+            Err(err) => {
+                let message = format!("could not start {}: {err}", adapter.display_name());
+                session_task.log(LogLevel::Error, &message);
+                session_task.set_state(SessionState::Failed).await?;
+                return Err(Error::Invalid(message));
+            }
+        };
+
+        let generation = self.generation.fetch_add(1, Ordering::Relaxed);
+        let (input, input_rx) = mpsc::unbounded_channel();
+        let (stop, stop_rx) = oneshot::channel();
+        let _ = input.send(line);
+        let translator = adapter.translator(session_id);
+        let live = self.live.clone();
+        let id = session_id.to_owned();
+        // Held across spawn so the task cannot try to deregister before it is registered.
+        let mut map = locked(&self.live);
+        let task = tokio::spawn(async move {
+            session_task
+                .drive(child, translator, input_rx, stop_rx)
+                .await;
+            let mut map = locked(&live);
+            if map.get(&id).is_some_and(|l| l.generation == generation) {
+                map.remove(&id);
+            }
+        });
+        map.insert(
+            session_id.into(),
+            Live {
+                generation,
+                input,
+                stop,
+                task,
+            },
+        );
+        Ok(())
+    }
+
+    async fn stop_locked(&self, session_id: &str) {
+        let live = locked(&self.live).remove(session_id);
+        if let Some(live) = live {
+            let _ = live.stop.send(());
+            let _ = live.task.await;
+        }
+    }
+
+    pub async fn stop(&self, session_id: &str) -> Result<()> {
+        let _guard = self.ops.lock().await;
+        sessions::get(&self.db, session_id).await?;
+        self.stop_locked(session_id).await;
+        Ok(())
+    }
+
+    pub async fn delete(&self, session_id: &str) -> Result<()> {
+        let _guard = self.ops.lock().await;
+        self.stop_locked(session_id).await;
+        sessions::delete(&self.db, session_id).await
+    }
+
+    /// Stops every agent; called when the app exits and before a project is removed.
+    pub async fn stop_all(&self) {
+        let _guard = self.ops.lock().await;
+        let ids: Vec<String> = locked(&self.live).keys().cloned().collect();
+        for id in ids {
+            self.stop_locked(&id).await;
+        }
+    }
+}
+
+/// Everything the process task needs; it is the only writer of a live session.
+struct Task {
+    db: SqlitePool,
+    bus: EventBus,
+    session_id: String,
+    agent: String,
+    model: Option<String>,
+    /// Text streamed but not yet completed, kept so a stop does not lose it.
+    partial: Vec<(String, String)>,
+}
+
+enum End {
+    Stopped,
+    Exited,
+}
+
+impl Task {
+    fn new(db: SqlitePool, bus: EventBus, session: &Session) -> Self {
+        Self {
+            db,
+            bus,
+            session_id: session.id.clone(),
+            agent: session.agent.clone(),
+            model: session.model.clone(),
+            partial: Vec::new(),
+        }
+    }
+
+    fn log(&self, level: LogLevel, message: &str) {
+        self.bus.publish(AntroEvent::Log {
+            session_id: Some(self.session_id.clone()),
+            level,
+            source: self.agent.clone(),
+            message: message.into(),
+        });
+    }
+
+    async fn set_state(&self, state: SessionState) -> Result<()> {
+        sessions::set_state(&self.db, &self.session_id, state).await?;
+        self.bus.publish(AntroEvent::SessionStatus {
+            session_id: self.session_id.clone(),
+            state,
+            agent: self.agent.clone(),
+            model: self.model.clone(),
+        });
+        Ok(())
+    }
+
+    /// Persists, then publishes, so a reload never shows less than the UI did.
+    async fn apply(&mut self, output: Output) -> Result<()> {
+        match output {
+            Output::NativeSession(id) => {
+                sessions::set_native_id(&self.db, &self.session_id, &id).await?;
+            }
+            Output::TurnEnd { error: None } => self.set_state(SessionState::Idle).await?,
+            Output::TurnEnd { error: Some(error) } => {
+                self.log(LogLevel::Error, &error);
+                self.set_state(SessionState::Failed).await?;
+            }
+            Output::Event(event) => {
+                match &event {
+                    AntroEvent::MessageDelta {
+                        message_id,
+                        text_delta,
+                        ..
+                    } => match self.partial.iter_mut().find(|(id, _)| id == message_id) {
+                        Some((_, text)) => text.push_str(text_delta),
+                        None => self.partial.push((message_id.clone(), text_delta.clone())),
+                    },
+                    AntroEvent::MessageComplete {
+                        message_id,
+                        role,
+                        content,
+                        ..
+                    } => {
+                        self.partial.retain(|(id, _)| id != message_id);
+                        transcript::add_message(
+                            &self.db,
+                            &self.session_id,
+                            message_id,
+                            *role,
+                            content,
+                        )
+                        .await?;
+                    }
+                    AntroEvent::ToolStart {
+                        call_id,
+                        name,
+                        input,
+                        ..
+                    } => {
+                        transcript::start_tool(&self.db, &self.session_id, call_id, name, input)
+                            .await?;
+                    }
+                    AntroEvent::ToolEnd {
+                        call_id,
+                        status,
+                        output,
+                        ..
+                    } => {
+                        transcript::end_tool(&self.db, &self.session_id, call_id, *status, output)
+                            .await?;
+                    }
+                    _ => {}
+                }
+                self.bus.publish(event);
+            }
+        }
+        Ok(())
+    }
+
+    async fn apply_line(&mut self, translator: &mut dyn Translator, line: &str) {
+        for output in translator.line(line) {
+            if let Err(err) = self.apply(output).await {
+                self.log(LogLevel::Error, &err.to_string());
+            }
+        }
+    }
+
+    /// Closes whatever the process left open.
+    async fn finish(&mut self, end: End, stderr: &str) -> Result<()> {
+        for (message_id, content) in std::mem::take(&mut self.partial) {
+            self.apply(Output::Event(AntroEvent::MessageComplete {
+                session_id: self.session_id.clone(),
+                message_id,
+                role: Role::Assistant,
+                content,
+            }))
+            .await?;
+        }
+        for call_id in transcript::running_tools(&self.db, &self.session_id).await? {
+            self.apply(Output::Event(AntroEvent::ToolEnd {
+                session_id: self.session_id.clone(),
+                call_id,
+                status: ToolStatus::Stopped,
+                output: String::new(),
+            }))
+            .await?;
+        }
+        let busy = sessions::get(&self.db, &self.session_id).await?.state == "running";
+        match end {
+            End::Stopped => self.set_state(SessionState::Stopped).await?,
+            End::Exited if busy => {
+                let detail = stderr.trim();
+                self.log(
+                    LogLevel::Error,
+                    if detail.is_empty() {
+                        "the agent exited before answering"
+                    } else {
+                        detail
+                    },
+                );
+                self.set_state(SessionState::Failed).await?;
+            }
+            End::Exited => {}
+        }
+        Ok(())
+    }
+
+    async fn drive(
+        mut self,
+        mut child: Child,
+        mut translator: Box<dyn Translator>,
+        mut input: mpsc::UnboundedReceiver<String>,
+        mut stop: oneshot::Receiver<()>,
+    ) {
+        let pid = child.id();
+        let (Some(mut stdin), Some(stdout), Some(mut stderr)) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        else {
+            self.log(LogLevel::Error, "agent pipes are unavailable");
+            supervisor::kill_tree(&mut child).await;
+            return;
+        };
+        // Drained concurrently so a chatty stderr cannot block the agent.
+        let errors = tokio::spawn(async move {
+            let mut tail = Vec::new();
+            let mut chunk = [0; 1024];
+            while let Ok(n @ 1..) = stderr.read(&mut chunk).await {
+                tail.extend_from_slice(&chunk[..n]);
+                let excess = tail.len().saturating_sub(4096);
+                tail.drain(..excess);
+            }
+            String::from_utf8_lossy(&tail).into_owned()
+        });
+        let mut lines = BufReader::new(stdout).lines();
+
+        let end = loop {
+            tokio::select! {
+                _ = &mut stop => break End::Stopped,
+                Some(line) = input.recv() => {
+                    if let Err(err) = stdin.write_all(line.as_bytes()).await {
+                        self.log(LogLevel::Error, &format!("could not reach the agent: {err}"));
+                        break End::Exited;
+                    }
+                }
+                line = lines.next_line() => match line {
+                    Ok(Some(line)) => self.apply_line(translator.as_mut(), &line).await,
+                    _ => break End::Exited,
+                },
+            }
+        };
+
+        match end {
+            End::Stopped => supervisor::kill_tree(&mut child).await,
+            End::Exited => {
+                drop(stdin);
+                if tokio::time::timeout(Duration::from_secs(3), child.wait())
+                    .await
+                    .is_err()
+                {
+                    supervisor::kill_tree(&mut child).await;
+                }
+                supervisor::reap_group(pid);
+            }
+        }
+        let stderr = tokio::time::timeout(Duration::from_secs(1), errors)
+            .await
+            .ok()
+            .and_then(std::result::Result::ok)
+            .unwrap_or_default();
+        if let Err(err) = self.finish(end, &stderr).await {
+            self.log(LogLevel::Error, &err.to_string());
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+    use crate::{adapters::claude::ClaudeCodeAdapter, db, projects, transcript::Entry};
+
+    /// A stand-in CLI: logs its arguments, then answers each input line.
+    const FAKE: &str = r#"
+echo "$@" >> args.log
+while read -r line; do
+  echo '{"type":"system","subtype":"init","session_id":"native-1"}'
+  case "$line" in
+    *hang*)
+      echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m"}}}'
+      echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text"}}}'
+      echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"half"}}}'
+      echo '{"type":"assistant","message":{"id":"t","content":[{"type":"tool_use","id":"c1","name":"Bash","input":{}}]}}'
+      # A grandchild in its own session, as agent shell tools do.
+      setsid sleep 60 &
+      echo $! > child.pid
+      wait ;;
+    *crash*) echo boom >&2; exit 3 ;;
+    *)
+      echo '{"type":"assistant","message":{"id":"a","content":[{"type":"text","text":"hi"}]}}'
+      echo '{"type":"result","subtype":"success","is_error":false}' ;;
+  esac
+done
+"#;
+
+    async fn setup(dir: &Path) -> (SessionManager, String) {
+        std::fs::write(dir.join("fake.sh"), FAKE).unwrap();
+        let pool = db::open(&dir.join("antro.db")).await.unwrap();
+        let project = projects::create(
+            &pool,
+            projects::ProjectInput {
+                name: "p".into(),
+                description: String::new(),
+                path: dir.to_str().unwrap().into(),
+                preferred_agent: None,
+                preferred_model: None,
+                instructions: String::new(),
+            },
+        )
+        .await
+        .unwrap();
+        let adapter =
+            ClaudeCodeAdapter::with_program("sh".into(), vec![dir.join("fake.sh").into()]);
+        let manager = SessionManager::new(pool, EventBus::new(), vec![Arc::new(adapter)]);
+        let session = manager
+            .create(NewSession {
+                project_id: project.id,
+                agent: "claude".into(),
+                title: String::new(),
+                model: None,
+            })
+            .await
+            .unwrap();
+        (manager, session.id)
+    }
+
+    async fn until(mut done: impl AsyncFnMut() -> bool) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !done().await {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("timed out");
+    }
+
+    async fn state(manager: &SessionManager, id: &str) -> String {
+        sessions::get(&manager.db, id).await.unwrap().state
+    }
+
+    fn alive(pid: &str) -> bool {
+        // A zombie is dead for our purposes.
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .is_ok_and(|s| !s.rsplit_once(')').unwrap().1.starts_with(" Z"))
+    }
+
+    #[tokio::test]
+    async fn stop_kills_the_tree_and_resume_continues_the_native_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let (manager, id) = setup(dir.path()).await;
+
+        manager.send(&id, "please hang").await.unwrap();
+        let pid_file = dir.path().join("child.pid");
+        until(async || std::fs::read_to_string(&pid_file).is_ok_and(|p| p.ends_with('\n'))).await;
+        let grandchild = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .to_owned();
+        assert!(alive(&grandchild));
+        assert!(manager.send(&id, "too soon").await.is_err());
+
+        manager.stop(&id).await.unwrap();
+        until(async || !alive(&grandchild)).await;
+        assert_eq!(state(&manager, &id).await, "stopped");
+        let entries = transcript::load(&manager.db, &id).await.unwrap();
+        assert!(entries
+            .iter()
+            .any(|e| matches!(e, Entry::Message { content, .. } if content == "half")));
+        assert!(entries.iter().any(|e| matches!(
+            e,
+            Entry::Tool {
+                status: ToolStatus::Stopped,
+                ..
+            }
+        )));
+
+        manager.send(&id, "again").await.unwrap();
+        until(async || state(&manager, &id).await == "idle").await;
+        // A second turn reuses the live process.
+        manager.send(&id, "more").await.unwrap();
+        until(async || state(&manager, &id).await == "idle").await;
+        let args = std::fs::read_to_string(dir.path().join("args.log")).unwrap();
+        let launches: Vec<_> = args.lines().collect();
+        assert_eq!(launches.len(), 2);
+        assert!(!launches[0].contains("--resume"));
+        assert!(launches[1].contains("--resume=native-1"));
+        manager.stop_all().await;
+    }
+
+    #[tokio::test]
+    async fn a_crash_fails_the_session_and_the_next_send_recovers() {
+        let dir = tempfile::tempdir().unwrap();
+        let (manager, id) = setup(dir.path()).await;
+        let mut events = manager.bus.subscribe();
+
+        manager.send(&id, "crash").await.unwrap();
+        until(async || state(&manager, &id).await == "failed").await;
+        let mut logged = false;
+        while let Ok(event) = events.try_recv() {
+            logged |= matches!(event, AntroEvent::Log { message, .. } if message == "boom");
+        }
+        assert!(logged);
+
+        manager.send(&id, "ok").await.unwrap();
+        until(async || state(&manager, &id).await == "idle").await;
+        manager.delete(&id).await.unwrap();
+        assert!(transcript::load(&manager.db, &id).await.unwrap().is_empty());
+    }
+
+    /// Spends real subscription quota: `cargo test live_claude -- --ignored`.
+    #[tokio::test]
+    #[ignore = "needs a signed-in Claude Code and uses quota"]
+    async fn live_claude_stop_then_resume() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, _) = setup(dir.path()).await;
+        let pool = db::open(&dir.path().join("antro.db")).await.unwrap();
+        let project = projects::list(&pool).await.unwrap().remove(0);
+        let manager = SessionManager::new(
+            pool,
+            EventBus::new(),
+            vec![Arc::new(ClaudeCodeAdapter::default())],
+        );
+        let id = manager
+            .create(NewSession {
+                project_id: project.id,
+                agent: "claude".into(),
+                title: "live".into(),
+                model: Some("haiku".into()),
+            })
+            .await
+            .unwrap()
+            .id;
+        let mut events = manager.bus.subscribe();
+
+        manager
+            .send(
+                &id,
+                "Remember the word walrus. Then count from 1 to 400, one per line.",
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(90), async {
+            loop {
+                if let Ok(AntroEvent::MessageDelta { .. }) = events.recv().await {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("no streamed text");
+        manager.stop(&id).await.unwrap();
+        assert_eq!(state(&manager, &id).await, "stopped");
+        let native = sessions::get(&manager.db, &id)
+            .await
+            .unwrap()
+            .native_session_id;
+        assert!(native.is_some());
+
+        manager
+            .send(
+                &id,
+                "Which word did I ask you to remember? Reply with that word only.",
+            )
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(90), async {
+            while state(&manager, &id).await == "running" {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .expect("no answer");
+        assert_eq!(state(&manager, &id).await, "idle");
+        let after = sessions::get(&manager.db, &id)
+            .await
+            .unwrap()
+            .native_session_id;
+        assert_eq!(after, native);
+        let entries = transcript::load(&manager.db, &id).await.unwrap();
+        let Some(Entry::Message { content, .. }) = entries.last() else {
+            panic!("no reply: {entries:?}");
+        };
+        assert!(content.to_lowercase().contains("walrus"), "{content}");
+        manager.stop_all().await;
+    }
+}

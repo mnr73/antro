@@ -1,0 +1,191 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
+
+import StatusPill from "@/components/StatusPill.vue";
+import ToolCard from "@/components/ToolCard.vue";
+import Button from "@/components/ui/Button.vue";
+import { agentIdentity } from "@/lib/agents";
+import { errorMessage, ipc, openExternal } from "@/lib/ipc";
+import { renderMarkdown } from "@/lib/markdown";
+import { useAgentsStore } from "@/stores/agents";
+import { useChatStore } from "@/stores/chat";
+import { useSessionsStore } from "@/stores/sessions";
+import { useUiStore } from "@/stores/ui";
+
+const ui = useUiStore();
+const sessions = useSessionsStore();
+const chat = useChatStore();
+const agents = useAgentsStore();
+const scroller = useTemplateRef("scroller");
+
+const session = computed(() => sessions.sessions.find((s) => s.id === ui.activeSessionId));
+const entries = computed(() => chat.transcripts[ui.activeSessionId ?? ""] ?? []);
+const busy = computed(() => session.value?.state === "running");
+const resumable = computed(
+    () =>
+        !!session.value?.nativeSessionId &&
+        agents.byId(session.value.agent)?.capabilities.resume === true &&
+        (session.value.state === "stopped" || session.value.state === "failed"),
+);
+const error = ref<string | null>(null);
+const drafts = ref<Record<string, string>>({});
+const draft = computed({
+    get: () => drafts.value[ui.activeSessionId ?? ""] ?? "",
+    set: (value) => (drafts.value[ui.activeSessionId ?? ""] = value),
+});
+const confirmingDelete = ref(false);
+/** Follow the stream only while the reader is at the bottom. */
+let pinned = true;
+
+watch(
+    () => ui.activeSessionId,
+    async (id) => {
+        error.value = null;
+        confirmingDelete.value = false;
+        pinned = true;
+        if (!id) return;
+        try {
+            await chat.load(id);
+        } catch (err) {
+            error.value = errorMessage(err);
+        }
+    },
+    { immediate: true },
+);
+
+watch(
+    entries,
+    async () => {
+        if (!pinned) return;
+        await nextTick();
+        scroller.value?.scrollTo({ top: scroller.value.scrollHeight });
+    },
+    { deep: true },
+);
+
+function onScroll() {
+    const el = scroller.value!;
+    pinned = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+}
+
+async function attempt(action: () => Promise<unknown>) {
+    error.value = null;
+    try {
+        await action();
+    } catch (err) {
+        error.value = errorMessage(err);
+    }
+}
+
+async function send() {
+    const id = ui.activeSessionId;
+    const text = draft.value;
+    if (!id || !text.trim() || busy.value) return;
+    drafts.value[id] = "";
+    pinned = true;
+    await attempt(async () => {
+        try {
+            await sessions.send(id, text);
+        } catch (err) {
+            drafts.value[id] = text;
+            throw err;
+        }
+    });
+}
+
+function onKeydown(e: KeyboardEvent) {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    void send();
+}
+
+/** A link must never navigate the app window itself. */
+function onLink(e: MouseEvent) {
+    const link = (e.target as HTMLElement).closest("a");
+    if (!link) return;
+    e.preventDefault();
+    void attempt(() => openExternal(link.href));
+}
+
+const stop = () => attempt(() => ipc.stopSession(session.value!.id));
+const remove = () =>
+    attempt(async () => {
+        await sessions.remove(session.value!.id);
+        ui.view = "sessions";
+    });
+</script>
+
+<template>
+    <div v-if="!session" class="text-faint px-6 py-5">Session not found.</div>
+    <div v-else class="flex h-full flex-col">
+        <header class="border-line flex items-center gap-3 border-b px-6 py-3">
+            <div class="min-w-0">
+                <h1 class="text-ink truncate text-[17px] font-semibold" dir="auto">
+                    {{ session.title }}
+                </h1>
+                <div class="text-mut flex items-center gap-2 text-[12px]">
+                    <span class="size-1.5 rounded-full" :class="agentIdentity(session.agent).dot" />
+                    {{ agentIdentity(session.agent).name }}
+                    <span v-if="session.model" class="font-mono">{{ session.model }}</span>
+                    <span>· {{ session.projectName }}</span>
+                </div>
+            </div>
+            <StatusPill :state="session.state" class="ml-auto" />
+            <Button v-if="busy" variant="outline" size="sm" @click="stop">Stop</Button>
+            <Button v-if="confirmingDelete" variant="danger" size="sm" @click="remove">
+                Confirm delete
+            </Button>
+            <Button v-else variant="ghost" size="sm" @click="confirmingDelete = true">
+                Delete
+            </Button>
+        </header>
+
+        <div ref="scroller" class="min-h-0 flex-1 overflow-y-auto" @scroll="onScroll">
+            <div class="mx-auto flex max-w-[780px] flex-col gap-3 px-6 py-5">
+                <p v-if="entries.length === 0" class="text-faint">
+                    Send a message to start. Actions that need approval are denied for now.
+                </p>
+                <template v-for="entry in entries" :key="`${entry.kind}:${entry.id}`">
+                    <ToolCard v-if="entry.kind === 'tool'" :tool="entry" />
+                    <div
+                        v-else-if="entry.role === 'user'"
+                        class="bg-panel-2 rounded-card prose-chat text-ink max-w-[85%] self-end px-3.5 py-2 whitespace-pre-wrap"
+                        dir="auto"
+                    >
+                        {{ entry.content }}
+                    </div>
+                    <div
+                        v-else
+                        class="prose-chat"
+                        @click="onLink"
+                        v-html="renderMarkdown(entry.content)"
+                    />
+                </template>
+                <p v-if="busy" class="text-faint animate-pulse text-[12px]">Working…</p>
+                <p v-if="sessions.failures[session.id]" role="alert" class="text-warn" dir="auto">
+                    {{ sessions.failures[session.id] }}
+                </p>
+                <p v-if="error" role="alert" class="text-warn">{{ error }}</p>
+            </div>
+        </div>
+
+        <form class="border-line border-t px-6 py-3" @submit.prevent="send">
+            <div
+                class="bg-panel-2 border-line rounded-card mx-auto flex max-w-[732px] gap-2 border p-2"
+            >
+                <textarea
+                    v-model="draft"
+                    rows="2"
+                    dir="auto"
+                    aria-label="Message"
+                    :placeholder="resumable ? 'Send a message to resume…' : 'Message the agent…'"
+                    class="prose-chat text-ink min-w-0 flex-1 resize-none bg-transparent px-2 py-1 outline-none"
+                    @keydown="onKeydown"
+                />
+                <Button type="submit" size="sm" class="self-end" :disabled="busy || !draft.trim()">
+                    {{ resumable ? "Resume" : "Send" }}
+                </Button>
+            </div>
+        </form>
+    </div>
+</template>

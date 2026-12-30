@@ -81,6 +81,10 @@ usage               { session_id, tokens_in, tokens_out, cost? }
 
 Adapters translate native output into these events; the UI only ever sees `AntroEvent`.
 
+Implemented so far: `session.status`, `message.delta`, `message.complete`, `tool.start`,
+`tool.end` (status `ok | error | denied | stopped`), `usage`, and `log` (`session_id` is optional
+for app-level messages). The rest arrive with their phases.
+
 ## 4. Adapter layer
 
 ### Adapter trait (conceptual)

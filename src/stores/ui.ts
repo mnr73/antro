@@ -3,7 +3,8 @@ import { ref } from "vue";
 
 import type { Project } from "@/types/models";
 
-export type View = "dashboard" | "projects" | "sessions" | "machines" | "providers" | "settings";
+export type View =
+    "dashboard" | "projects" | "sessions" | "chat" | "machines" | "providers" | "settings";
 
 export const useUiStore = defineStore("ui", () => {
     const view = ref<View>("dashboard");
@@ -11,5 +12,14 @@ export const useUiStore = defineStore("ui", () => {
     /** `null` closed, `"new"` creating, otherwise the project being edited. */
     const projectForm = ref<Project | "new" | null>(null);
 
-    return { view, paletteOpen, projectForm };
+    const activeSessionId = ref<string | null>(null);
+    /** `null` closed, otherwise the project to preselect (may be empty). */
+    const newSessionFor = ref<string | null>(null);
+
+    function openSession(id: string) {
+        activeSessionId.value = id;
+        view.value = "chat";
+    }
+
+    return { view, paletteOpen, projectForm, activeSessionId, newSessionFor, openSession };
 });

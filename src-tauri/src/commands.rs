@@ -1,14 +1,18 @@
 use std::path::PathBuf;
 
+use serde::Serialize;
 use tauri::State;
 
 use crate::{
+    adapters::{Capabilities, Detection},
     error::{Error, Result},
     events::{AntroEvent, LogLevel},
     projects::{self, Project, ProjectInput},
     repo::{self, PathInfo},
-    sessions::{self, SessionSummary},
-    settings, AppState,
+    sessions::{self, NewSession, Session},
+    settings,
+    transcript::{self, Entry},
+    AppState,
 };
 
 #[tauri::command]
@@ -32,6 +36,11 @@ pub async fn update_project(
 
 #[tauri::command]
 pub async fn delete_project(state: State<'_, AppState>, id: String) -> Result<()> {
+    for session in sessions::list(&state.db).await? {
+        if session.project_id == id {
+            state.sessions.delete(&session.id).await?;
+        }
+    }
     projects::delete(&state.db, &id).await
 }
 
@@ -43,8 +52,64 @@ pub async fn inspect_path(path: String) -> Result<PathInfo> {
 }
 
 #[tauri::command]
-pub async fn list_sessions(state: State<'_, AppState>) -> Result<Vec<SessionSummary>> {
+pub async fn list_sessions(state: State<'_, AppState>) -> Result<Vec<Session>> {
     sessions::list(&state.db).await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentInfo {
+    id: &'static str,
+    display_name: &'static str,
+    capabilities: Capabilities,
+    detection: Detection,
+}
+
+#[tauri::command]
+pub async fn list_agents(state: State<'_, AppState>) -> Result<Vec<AgentInfo>> {
+    let adapters = state.sessions.adapters().to_vec();
+    tauri::async_runtime::spawn_blocking(move || {
+        adapters
+            .iter()
+            .map(|a| AgentInfo {
+                id: a.id(),
+                display_name: a.display_name(),
+                capabilities: a.capabilities(),
+                detection: a.detect(),
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| Error::Invalid(format!("detection failed: {e}")))
+}
+
+#[tauri::command]
+pub async fn create_session(state: State<'_, AppState>, input: NewSession) -> Result<Session> {
+    state.sessions.create(input).await
+}
+
+#[tauri::command]
+pub async fn send_message(
+    state: State<'_, AppState>,
+    session_id: String,
+    text: String,
+) -> Result<()> {
+    state.sessions.send(&session_id, &text).await
+}
+
+#[tauri::command]
+pub async fn stop_session(state: State<'_, AppState>, session_id: String) -> Result<()> {
+    state.sessions.stop(&session_id).await
+}
+
+#[tauri::command]
+pub async fn delete_session(state: State<'_, AppState>, session_id: String) -> Result<()> {
+    state.sessions.delete(&session_id).await
+}
+
+#[tauri::command]
+pub async fn get_transcript(state: State<'_, AppState>, session_id: String) -> Result<Vec<Entry>> {
+    transcript::load(&state.db, &session_id).await
 }
 
 #[tauri::command]

@@ -28,6 +28,25 @@ pub enum LogLevel {
     Error,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    User,
+    Assistant,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolStatus {
+    Running,
+    Ok,
+    Error,
+    /// The agent refused to run it for lack of permission.
+    Denied,
+    /// The session was stopped before it finished.
+    Stopped,
+}
+
 /// Grows with the adapters; see docs/architecture.md §3 for the full schema.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
@@ -38,6 +57,41 @@ pub enum AntroEvent {
         state: SessionState,
         agent: String,
         model: Option<String>,
+    },
+    #[serde(rename = "message.delta")]
+    MessageDelta {
+        session_id: String,
+        message_id: String,
+        role: Role,
+        text_delta: String,
+    },
+    #[serde(rename = "message.complete")]
+    MessageComplete {
+        session_id: String,
+        message_id: String,
+        role: Role,
+        content: String,
+    },
+    #[serde(rename = "tool.start")]
+    ToolStart {
+        session_id: String,
+        call_id: String,
+        name: String,
+        input: serde_json::Value,
+    },
+    #[serde(rename = "tool.end")]
+    ToolEnd {
+        session_id: String,
+        call_id: String,
+        status: ToolStatus,
+        output: String,
+    },
+    #[serde(rename = "usage")]
+    Usage {
+        session_id: String,
+        tokens_in: u64,
+        tokens_out: u64,
+        cost: Option<f64>,
     },
     #[serde(rename = "log")]
     Log {

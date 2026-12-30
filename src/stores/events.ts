@@ -4,6 +4,7 @@ import { ref } from "vue";
 import { onAntroEvent } from "@/lib/ipc";
 import type { AntroEvent } from "@/types/events";
 
+import { useChatStore } from "./chat";
 import { useSessionsStore } from "./sessions";
 
 export const useEventsStore = defineStore("events", () => {
@@ -12,6 +13,7 @@ export const useEventsStore = defineStore("events", () => {
     function dispatch(event: AntroEvent) {
         if (event.type === "log") lastLog.value = event;
         useSessionsStore().apply(event);
+        useChatStore().apply(event);
     }
 
     let subscription: Promise<void> | null = null;

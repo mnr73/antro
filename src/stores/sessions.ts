@@ -3,11 +3,13 @@ import { computed, ref } from "vue";
 
 import { errorMessage, ipc } from "@/lib/ipc";
 import type { AntroEvent } from "@/types/events";
-import type { SessionSummary } from "@/types/models";
+import type { NewSession, Session } from "@/types/models";
 
 export const useSessionsStore = defineStore("sessions", () => {
-    const sessions = ref<SessionSummary[]>([]);
+    const sessions = ref<Session[]>([]);
     const error = ref<string | null>(null);
+    /** Latest failure per session, shown in its chat. */
+    const failures = ref<Record<string, string>>({});
 
     const running = computed(() => sessions.value.filter((s) => s.state === "running").length);
     const waitingApproval = computed(() =>
@@ -23,11 +25,46 @@ export const useSessionsStore = defineStore("sessions", () => {
         }
     }
 
-    function apply(event: AntroEvent) {
-        if (event.type !== "session.status") return;
-        const session = sessions.value.find((s) => s.id === event.session_id);
-        if (session) session.state = event.state;
+    async function create(input: NewSession) {
+        const session = await ipc.createSession(input);
+        await load();
+        return session;
     }
 
-    return { sessions, error, running, waitingApproval, load, apply };
+    async function send(id: string, text: string) {
+        delete failures.value[id];
+        await ipc.sendMessage(id, text);
+    }
+
+    async function remove(id: string) {
+        await ipc.deleteSession(id);
+        await load();
+    }
+
+    function apply(event: AntroEvent) {
+        if (event.type === "log") {
+            if (event.level === "error" && event.session_id) {
+                failures.value[event.session_id] = event.message;
+            }
+            return;
+        }
+        if (event.type !== "session.status") return;
+        const session = sessions.value.find((s) => s.id === event.session_id);
+        if (!session) return;
+        session.state = event.state;
+        session.lastActivityAt = Date.now();
+    }
+
+    return {
+        sessions,
+        error,
+        failures,
+        running,
+        waitingApproval,
+        load,
+        create,
+        send,
+        remove,
+        apply,
+    };
 });

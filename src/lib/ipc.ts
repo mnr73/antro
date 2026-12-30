@@ -2,9 +2,18 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
 
 import type { AntroEvent } from "@/types/events";
-import type { PathInfo, Project, ProjectInput, SessionSummary } from "@/types/models";
+import type {
+    AgentInfo,
+    Entry,
+    NewSession,
+    PathInfo,
+    Project,
+    ProjectInput,
+    Session,
+} from "@/types/models";
 
 function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
     if (!isTauri()) {
@@ -27,9 +36,20 @@ export const ipc = {
         call<Project>("update_project", { id, input }),
     deleteProject: (id: string) => call<void>("delete_project", { id }),
     inspectPath: (path: string) => call<PathInfo>("inspect_path", { path }),
-    listSessions: () => call<SessionSummary[]>("list_sessions"),
+    listSessions: () => call<Session[]>("list_sessions"),
+    listAgents: () => call<AgentInfo[]>("list_agents"),
+    createSession: (input: NewSession) => call<Session>("create_session", { input }),
+    sendMessage: (sessionId: string, text: string) =>
+        call<void>("send_message", { sessionId, text }),
+    stopSession: (sessionId: string) => call<void>("stop_session", { sessionId }),
+    deleteSession: (sessionId: string) => call<void>("delete_session", { sessionId }),
+    getTranscript: (sessionId: string) => call<Entry[]>("get_transcript", { sessionId }),
     emitTestEvent: (message: string) => call<void>("emit_test_event", { message }),
 };
+
+export async function openExternal(url: string): Promise<void> {
+    if (isTauri()) await openUrl(url);
+}
 
 export async function pickFolder(): Promise<string | null> {
     return isTauri() ? await open({ directory: true, multiple: false }) : null;

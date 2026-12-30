@@ -2,6 +2,8 @@ import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { folderName, relativeTime } from "@/lib/format";
+import { renderMarkdown } from "@/lib/markdown";
+import { useChatStore } from "@/stores/chat";
 import { useEventsStore } from "@/stores/events";
 import { useProjectsStore } from "@/stores/projects";
 import { useSessionsStore } from "@/stores/sessions";
@@ -19,6 +21,9 @@ describe("stores", () => {
                 title: "Task",
                 agent: "claude",
                 state: "running",
+                model: null,
+                nativeSessionId: null,
+                cwd: "/a",
                 createdAt: 0,
                 lastActivityAt: 0,
             },
@@ -49,5 +54,61 @@ describe("format", () => {
         expect(relativeTime(0, 3 * 3_600_000)).toBe("3h");
         expect(relativeTime(0, 50 * 3_600_000)).toBe("2d");
         expect(folderName("/a/b/app/")).toBe("app");
+    });
+});
+
+describe("chat", () => {
+    beforeEach(() => setActivePinia(createPinia()));
+
+    it("builds a transcript from the event stream", () => {
+        const chat = useChatStore();
+        chat.transcripts.s1 = [];
+        const events = useEventsStore();
+        const base = { session_id: "s1", role: "assistant" as const, message_id: "m" };
+        events.dispatch({ ...base, type: "message.delta", text_delta: "Hel" });
+        events.dispatch({ ...base, type: "message.delta", text_delta: "lo" });
+        events.dispatch({
+            type: "tool.start",
+            session_id: "s1",
+            call_id: "c",
+            name: "Bash",
+            input: {},
+        });
+        events.dispatch({
+            type: "tool.end",
+            session_id: "s1",
+            call_id: "c",
+            status: "denied",
+            output: "no",
+        });
+        events.dispatch({ ...base, type: "message.complete", content: "Hello!" });
+        events.dispatch({
+            ...base,
+            session_id: "unopened",
+            type: "message.complete",
+            content: "x",
+        });
+        expect(chat.transcripts.s1).toMatchObject([
+            { kind: "message", content: "Hello!" },
+            { kind: "tool", status: "denied" },
+        ]);
+        expect(Object.keys(chat.transcripts)).toEqual(["s1"]);
+    });
+});
+
+describe("markdown", () => {
+    it("keeps mixed-direction text readable and code left to right", () => {
+        const html = renderMarkdown("فایل `src/main.ts` را ببین\n\n```ts\nconst a = 1;\n```");
+        expect(html).toContain('<p dir="auto">');
+        expect(html).toContain('<code dir="ltr">src/main.ts</code>');
+        expect(html).toMatch(/<pre><code[^>]*dir="ltr"|<pre dir="ltr"/);
+    });
+
+    it("never emits agent-supplied HTML, images or script links", () => {
+        const html = renderMarkdown(
+            "<img src=x onerror=alert(1)> ![p](https://e.test/p.png) [a](javascript:alert(1))",
+        );
+        expect(html).not.toContain("<img");
+        expect(html).not.toContain('href="javascript');
     });
 });

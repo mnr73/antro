@@ -65,11 +65,16 @@ window: Orbit match, project create + restart, and **Settings → Send test even
   `--resume`/`--session-id`; normalize to `AntroEvent`.
 - Chat UI: streaming deltas, markdown/code, tool-call cards, session header/status, stop/resume.
 
+Status (2026-12-30): started before the Phase 1 manual checks, at the owner's request. Claude Code
+runs end to end; checked boxes are covered by tests (stop/resume also by a live run). The other two
+need a hand check in the desktop window. The generic ACP client is **not built yet**: nothing uses
+it before Phase 4. Until Phase 3, anything that needs approval is denied by Claude Code itself.
+
 **Exit gate**
 - [ ] Start a Claude session from the UI; send a prompt; see streamed tokens + tool calls.
-- [ ] Stop mid-run kills the process tree (no orphans); resume continues the same native session.
+- [x] Stop mid-run kills the process tree (no orphans); resume continues the same native session.
 - [ ] Capability flags correctly hide unsupported actions.
-- [ ] Contract test: recorded stream-json fixtures replay into the expected `AntroEvent`s.
+- [x] Contract test: recorded stream-json fixtures replay into the expected `AntroEvent`s.
 
 ---
 

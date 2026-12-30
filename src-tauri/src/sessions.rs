@@ -1,30 +1,149 @@
-//! Read side only; session lifecycle arrives with the adapters in Phase 2.
+//! Session records.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
-use crate::error::Result;
+use crate::{
+    db::now_ms,
+    error::{Error, Result},
+    events::SessionState,
+};
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
-pub struct SessionSummary {
+pub struct Session {
     pub id: String,
     pub project_id: String,
     pub project_name: String,
     pub title: String,
     pub agent: String,
+    pub model: Option<String>,
+    pub native_session_id: Option<String>,
     pub state: String,
+    pub cwd: String,
     pub created_at: i64,
     pub last_activity_at: i64,
 }
 
-pub async fn list(db: &SqlitePool) -> Result<Vec<SessionSummary>> {
-    Ok(sqlx::query_as(
-        "SELECT s.id, s.project_id, p.name AS project_name, s.title, s.agent, s.state,
-                s.created_at, s.last_activity_at
-         FROM sessions s JOIN projects p ON p.id = s.project_id
-         ORDER BY s.last_activity_at DESC",
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewSession {
+    pub project_id: String,
+    pub agent: String,
+    pub title: String,
+    pub model: Option<String>,
+}
+
+const SELECT: &str = "SELECT s.id, s.project_id, p.name AS project_name, s.title, s.agent,
+        s.model, s.native_session_id, s.state, s.cwd, s.created_at, s.last_activity_at
+    FROM sessions s JOIN projects p ON p.id = s.project_id";
+
+pub async fn list(db: &SqlitePool) -> Result<Vec<Session>> {
+    let sql = format!("{SELECT} ORDER BY s.last_activity_at DESC");
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .fetch_all(db)
+        .await?)
+}
+
+pub async fn get(db: &SqlitePool, id: &str) -> Result<Session> {
+    let sql = format!("{SELECT} WHERE s.id = ?1");
+    sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(id.to_owned())
+        .fetch_optional(db)
+        .await?
+        .ok_or(Error::NotFound)
+}
+
+pub async fn create(db: &SqlitePool, new: NewSession) -> Result<Session> {
+    let cwd: String = sqlx::query_scalar("SELECT path FROM projects WHERE id = ?1")
+        .bind(new.project_id.clone())
+        .fetch_optional(db)
+        .await?
+        .ok_or(Error::NotFound)?;
+    let title = match new.title.trim() {
+        "" => "New session".to_owned(),
+        t => t.to_owned(),
+    };
+    let model = new
+        .model
+        .map(|m| m.trim().to_owned())
+        .filter(|m| !m.is_empty());
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut tx = db.begin().await?;
+    sqlx::query(
+        "INSERT INTO sessions (id, project_id, title, agent, model, cwd, created_at, last_activity_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
     )
-    .fetch_all(db)
-    .await?)
+    .bind(id.clone())
+    .bind(new.project_id)
+    .bind(title)
+    .bind(new.agent)
+    .bind(model)
+    .bind(cwd.clone())
+    .bind(now_ms())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO session_repositories (session_id, repo_path, role) VALUES (?1, ?2, 'project')",
+    )
+    .bind(id.clone())
+    .bind(cwd)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    get(db, &id).await
+}
+
+pub fn state_name(state: SessionState) -> &'static str {
+    match state {
+        SessionState::Initializing => "initializing",
+        SessionState::Idle => "idle",
+        SessionState::Running => "running",
+        SessionState::WaitingInput => "waiting_input",
+        SessionState::WaitingApproval => "waiting_approval",
+        SessionState::Completed => "completed",
+        SessionState::Failed => "failed",
+        SessionState::Stopped => "stopped",
+    }
+}
+
+pub async fn set_state(db: &SqlitePool, id: &str, state: SessionState) -> Result<()> {
+    sqlx::query("UPDATE sessions SET state = ?2, last_activity_at = ?3 WHERE id = ?1")
+        .bind(id.to_owned())
+        .bind(state_name(state))
+        .bind(now_ms())
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub async fn set_native_id(db: &SqlitePool, id: &str, native: &str) -> Result<()> {
+    sqlx::query("UPDATE sessions SET native_session_id = ?2 WHERE id = ?1")
+        .bind(id.to_owned())
+        .bind(native.to_owned())
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub async fn delete(db: &SqlitePool, id: &str) -> Result<()> {
+    sqlx::query("DELETE FROM sessions WHERE id = ?1")
+        .bind(id.to_owned())
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Nothing survives an app restart, so anything still marked busy was interrupted.
+pub async fn recover(db: &SqlitePool) -> Result<()> {
+    sqlx::query(
+        "UPDATE sessions SET state = 'stopped'
+         WHERE state IN ('initializing', 'running', 'waiting_input', 'waiting_approval')",
+    )
+    .execute(db)
+    .await?;
+    sqlx::query("UPDATE tool_calls SET status = 'stopped' WHERE status = 'running'")
+        .execute(db)
+        .await?;
+    Ok(())
 }

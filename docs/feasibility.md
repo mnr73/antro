@@ -72,6 +72,16 @@ Two things matter here:
 - `apiKeySource: "none"` means the CLI is using its own stored (subscription) auth. **Antro
   never sees a token.** This is exactly the auth model we want.
 
+Adapter recordings (`src-tauri/tests/fixtures/claude/`, sanitized) with
+`--input-format stream-json --include-partial-messages --permission-prompts none` showed:
+
+- One process serves several turns; each turn ends with a `result` event.
+- Each content block arrives as its own `assistant` event, after its `stream_event` deltas.
+- A refused tool emits `system/permission_denied`, then an error `tool_result`.
+- After the process tree is killed mid-answer, `--resume <id>` keeps the same `session_id` and
+  the conversation (live test `live_claude_stop_then_resume`).
+- `claude auth status` prints JSON with `loggedIn`; Antro reads only that field.
+
 ### 2.2 OpenCode 2.7.0 — native ACP server works
 
 `opencode acp` starts an Agent Client Protocol server over stdio. Live probe

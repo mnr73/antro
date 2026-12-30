@@ -1,4 +1,4 @@
-import type { SessionState } from "./events";
+import type { Role, SessionState, ToolStatus } from "./events";
 
 export interface Project {
     id: string;
@@ -29,13 +29,52 @@ export interface PathInfo {
     instructionFiles: string[];
 }
 
-export interface SessionSummary {
+export interface Session {
     id: string;
     projectId: string;
     projectName: string;
     title: string;
     agent: string;
+    model: string | null;
+    nativeSessionId: string | null;
     state: SessionState;
+    cwd: string;
     createdAt: number;
     lastActivityAt: number;
 }
+
+export interface NewSession {
+    projectId: string;
+    agent: string;
+    title: string;
+    model: string | null;
+}
+
+export interface AgentInfo {
+    id: string;
+    displayName: string;
+    capabilities: {
+        streaming: boolean;
+        resume: boolean;
+        modelSelection: boolean;
+        permissions: boolean;
+        multiDir: boolean;
+    };
+    detection: {
+        installed: boolean;
+        version: string | null;
+        supported: boolean;
+        signedIn: boolean | null;
+    };
+}
+
+export type Entry =
+    | { kind: "message"; id: string; role: Role; content: string }
+    | {
+          kind: "tool";
+          id: string;
+          name: string;
+          input: unknown;
+          status: ToolStatus;
+          output: string;
+      };

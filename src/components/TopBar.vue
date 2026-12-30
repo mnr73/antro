@@ -19,8 +19,9 @@ const ui = useUiStore();
             <span>Search projects and pages…</span>
             <kbd class="border-line ml-auto rounded-md border px-1.5 font-mono text-[11px]">⌘K</kbd>
         </button>
-        <Button class="ml-auto" @click="ui.projectForm = 'new'">
+        <Button class="ml-auto" variant="outline" @click="ui.projectForm = 'new'">
             <Plus class="size-4" /> New project
         </Button>
+        <Button @click="ui.newSessionFor = ''"> <Plus class="size-4" /> New session </Button>
     </header>
 </template>

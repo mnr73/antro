@@ -10,6 +10,10 @@ export type SessionState =
     | "failed"
     | "stopped";
 
+export type Role = "user" | "assistant";
+
+export type ToolStatus = "running" | "ok" | "error" | "denied" | "stopped";
+
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
 export type AntroEvent =
@@ -19,6 +23,35 @@ export type AntroEvent =
           state: SessionState;
           agent: string;
           model: string | null;
+      }
+    | {
+          type: "message.delta";
+          session_id: string;
+          message_id: string;
+          role: Role;
+          text_delta: string;
+      }
+    | {
+          type: "message.complete";
+          session_id: string;
+          message_id: string;
+          role: Role;
+          content: string;
+      }
+    | { type: "tool.start"; session_id: string; call_id: string; name: string; input: unknown }
+    | {
+          type: "tool.end";
+          session_id: string;
+          call_id: string;
+          status: ToolStatus;
+          output: string;
+      }
+    | {
+          type: "usage";
+          session_id: string;
+          tokens_in: number;
+          tokens_out: number;
+          cost: number | null;
       }
     | {
           type: "log";

@@ -3,13 +3,15 @@ import StatusPill from "@/components/StatusPill.vue";
 import { agentIdentity } from "@/lib/agents";
 import { relativeTime } from "@/lib/format";
 import { useSessionsStore } from "@/stores/sessions";
+import { useUiStore } from "@/stores/ui";
 
 const store = useSessionsStore();
+const ui = useUiStore();
 </script>
 
 <template>
     <p v-if="store.sessions.length === 0" class="text-faint py-3">
-        No sessions yet. Running agents arrives in the next phase.
+        No sessions yet. Start one with New session.
     </p>
     <table v-else class="w-full text-left">
         <thead class="text-faint text-[11.5px]">
@@ -23,7 +25,14 @@ const store = useSessionsStore();
         <tbody>
             <tr v-for="session in store.sessions" :key="session.id" class="border-line border-b">
                 <td class="py-2">
-                    <div class="text-ink">{{ session.title }}</div>
+                    <button
+                        type="button"
+                        class="text-ink hover:underline"
+                        dir="auto"
+                        @click="ui.openSession(session.id)"
+                    >
+                        {{ session.title }}
+                    </button>
                     <div class="text-mut text-[11.5px]">{{ session.projectName }}</div>
                 </td>
                 <td>

@@ -6,6 +6,7 @@ import { AGENT_IDS, agentIdentity } from "@/lib/agents";
 import { folderName } from "@/lib/format";
 import { errorMessage, ipc, pickFolder } from "@/lib/ipc";
 import { useProjectsStore } from "@/stores/projects";
+import { useSessionsStore } from "@/stores/sessions";
 import { useUiStore } from "@/stores/ui";
 import type { PathInfo, ProjectInput } from "@/types/models";
 
@@ -84,7 +85,11 @@ async function run(action: () => Promise<unknown>) {
 }
 
 const submit = () => run(() => store.save({ ...form }, editing.value?.id));
-const remove = () => run(() => store.remove(editing.value!.id));
+const remove = () =>
+    run(async () => {
+        await store.remove(editing.value!.id);
+        await useSessionsStore().load();
+    });
 
 const field =
     "rounded-control border-line bg-panel-2 text-ink w-full border px-3 py-2 outline-none focus:border-ring";
@@ -160,7 +165,7 @@ const field =
             <div class="border-line flex items-center gap-2 border-t pt-4">
                 <template v-if="editing">
                     <template v-if="confirmingDelete">
-                        <span class="text-mut">Files on disk are kept.</span>
+                        <span class="text-mut">Sessions are removed, files are kept.</span>
                         <Button variant="danger" :disabled="busy" @click="remove">
                             Confirm delete
                         </Button>
