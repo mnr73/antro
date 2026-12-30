@@ -7,7 +7,9 @@ import IconRail from "@/components/IconRail.vue";
 import NewSessionDialog from "@/components/NewSessionDialog.vue";
 import ProjectForm from "@/components/ProjectForm.vue";
 import TopBar from "@/components/TopBar.vue";
+import { onCoreConnected } from "@/lib/ipc";
 import { useAgentsStore } from "@/stores/agents";
+import { useChatStore } from "@/stores/chat";
 import { useEventsStore } from "@/stores/events";
 import { usePermissionsStore } from "@/stores/permissions";
 import { useProjectsStore } from "@/stores/projects";
@@ -32,6 +34,15 @@ onMounted(() => {
     void useProjectsStore().load();
     void useSessionsStore().load();
     void useAgentsStore().load();
+    // Anything may have changed while there was no core to report it.
+    void onCoreConnected((outdated) => {
+        ui.coreOutdated = outdated;
+        void usePermissionsStore().load();
+        void useProjectsStore().load();
+        void useSessionsStore().load();
+        void useAgentsStore().load();
+        if (ui.activeSessionId) void useChatStore().load(ui.activeSessionId);
+    });
 });
 
 useEventListener("keydown", (e: KeyboardEvent) => {
@@ -47,6 +58,10 @@ useEventListener("keydown", (e: KeyboardEvent) => {
         <IconRail />
         <div class="flex min-w-0 flex-1 flex-col">
             <TopBar />
+            <p v-if="ui.coreOutdated" role="status" class="text-mut mx-[22px] mb-2 text-[12px]">
+                Agents are still working in the previous version of the core. It updates itself when
+                they finish.
+            </p>
             <main
                 class="rounded-panel border-line bg-panel mx-[22px] mb-5 min-h-0 flex-1 overflow-hidden border shadow-[0_24px_60px_rgb(0_0_0/0.35)]"
             >

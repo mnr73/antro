@@ -10,6 +10,22 @@ const events = useEventsStore();
 const error = ref<string | null>(null);
 const version = __APP_VERSION__;
 
+const confirming = ref(false);
+
+async function restartCore() {
+    if (!confirming.value) {
+        confirming.value = true;
+        return;
+    }
+    confirming.value = false;
+    error.value = null;
+    try {
+        await ipc.restartCore();
+    } catch (err) {
+        error.value = errorMessage(err);
+    }
+}
+
 async function sendTestEvent() {
     error.value = null;
     try {
@@ -33,6 +49,17 @@ async function sendTestEvent() {
             <p v-else-if="events.lastLog" class="text-ok mt-2 font-mono text-[12px]">
                 received · {{ events.lastLog.source }} · {{ events.lastLog.message }}
             </p>
+        </section>
+
+        <section class="border-line mt-5 border-t pt-4">
+            <h2 class="text-ink font-semibold">Background core</h2>
+            <p class="text-mut my-2">
+                Agents keep working after this window closes. The core exits on its own after ten
+                idle minutes.
+            </p>
+            <Button variant="outline" size="sm" @click="restartCore">
+                {{ confirming ? "Click again to stop all agents" : "Stop agents and restart core" }}
+            </Button>
         </section>
 
         <section class="border-line mt-5 border-t pt-4">

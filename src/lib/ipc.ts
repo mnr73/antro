@@ -15,6 +15,7 @@ import type {
     Project,
     ProjectInput,
     Session,
+    TerminalSession,
     UsageSummary,
 } from "@/types/models";
 
@@ -22,7 +23,8 @@ function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
     if (!isTauri()) {
         return Promise.reject(new Error("The Antro core is only available in the desktop app."));
     }
-    return invoke<T>(command, args);
+    // The window only relays: the core is its own process.
+    return invoke<T>("core_call", { method: command, params: args });
 }
 
 export function errorMessage(err: unknown): string {
@@ -44,6 +46,10 @@ export const ipc = {
     agentAccount: (agent: string) => call<AccountReport>("agent_account", { agent }),
     agentUsage: (agent: string) => call<UsageSummary>("agent_usage", { agent }),
     createSession: (input: NewSession) => call<Session>("create_session", { input }),
+    terminalSessions: () => call<TerminalSession[]>("terminal_sessions"),
+    importSession: (agent: string, nativeId: string) =>
+        call<Session>("import_session", { agent, nativeId }),
+    restartCore: () => call<void>("shutdown"),
     sendMessage: (sessionId: string, text: string) =>
         call<void>("send_message", { sessionId, text }),
     stopSession: (sessionId: string) => call<void>("stop_session", { sessionId }),
@@ -67,5 +73,12 @@ export async function pickFolder(): Promise<string | null> {
 export async function onAntroEvent(handler: (event: AntroEvent) => void): Promise<void> {
     if (isTauri()) {
         await listen<AntroEvent>("antro://event", (e) => handler(e.payload));
+    }
+}
+
+/** Runs each time the window connects to a core, including after a restart of either. */
+export async function onCoreConnected(handler: (outdated: boolean) => void): Promise<void> {
+    if (isTauri()) {
+        await listen<{ outdated: boolean }>("antro://core", (e) => handler(e.payload.outdated));
     }
 }

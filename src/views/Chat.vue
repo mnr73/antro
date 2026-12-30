@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDocumentVisibility, useIntervalFn } from "@vueuse/core";
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 
 import ApprovalCard from "@/components/ApprovalCard.vue";
@@ -58,6 +59,14 @@ watch(typed, (value) => {
     if (value === null) dismissed.value = false;
     else if (session.value) void account.load(session.value.agent);
 });
+
+// A terminal may be continuing the same conversation.
+const visibility = useDocumentVisibility();
+useIntervalFn(() => {
+    const current = session.value;
+    if (!current?.nativeSessionId || busy.value || visibility.value !== "visible") return;
+    chat.load(current.id).catch(() => {}); // The next user action reports a lost core.
+}, 3000);
 
 function complete(name: string) {
     draft.value = `/${name} `;

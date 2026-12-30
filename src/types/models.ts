@@ -142,3 +142,12 @@ export interface UsageSummary {
     lastWeek: Totals;
     allTime: Totals;
 }
+
+/** A conversation started in an agent's own terminal UI. */
+export interface TerminalSession {
+    agent: string;
+    nativeId: string;
+    title: string;
+    cwd: string;
+    updatedAt: number;
+}

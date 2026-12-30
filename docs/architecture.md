@@ -153,6 +153,18 @@ control protocol (`initialize`, `get_usage`) without a model turn. The registry 
 extension point; there is no separate factory, since adapters are built once and hold no state.
 Token totals in `usage_records` are Antro's own count from `usage` events.
 
+### Processes
+
+The window and the core are separate processes (ADR 0006). The window has one command,
+`core_call(method, params)`, and relays the core's events.
+
+### Terminal sessions
+
+An adapter may list conversations started in the agent's own terminal and read their history.
+Claude Code keeps them as JSON lines under `~/.claude/projects` (undocumented format, read only).
+Importing one links its native id, so Antro resumes the same conversation; the transcript is
+copied in again whenever a terminal has added to it.
+
 ## 5. Storage (SQLite)
 
 ```text

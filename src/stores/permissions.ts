@@ -41,6 +41,7 @@ export const usePermissionsStore = defineStore("permissions", () => {
 
     /** Catches up after the window (re)loads. */
     async function load() {
+        pending.value = [];
         for (const record of await ipc.pendingPermissions()) {
             add({ ...record, input: JSON.parse(record.input) });
         }

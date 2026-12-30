@@ -5,12 +5,33 @@
 
 pub mod claude;
 mod claude_account;
+mod claude_history;
 
 use std::{path::PathBuf, process::Command};
 
 use serde::Serialize;
 
-use crate::events::{AntroEvent, Decision};
+use crate::{
+    events::{AntroEvent, Decision},
+    transcript::Entry,
+};
+
+/// A conversation started in the agent's own terminal UI.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalSession {
+    pub native_id: String,
+    pub title: String,
+    pub cwd: String,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Default)]
+pub struct History {
+    pub entries: Vec<Entry>,
+    /// Identifies the latest message written outside Antro.
+    pub terminal_mark: Option<String>,
+}
 
 /// What the UI may offer for this agent.
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -118,6 +139,18 @@ pub trait AgentAdapter: Send + Sync {
     fn detect(&self) -> Detection;
     /// Blocking. `None` if the agent has nothing to report. Must not start a model turn.
     fn account(&self) -> Option<Result<AccountReport, String>> {
+        None
+    }
+    /// Blocking.
+    fn terminal_sessions(&self) -> Vec<TerminalSession> {
+        Vec::new()
+    }
+    /// Cheap. Changes whenever the history might have.
+    fn history_stamp(&self, _native_id: &str) -> Option<i64> {
+        None
+    }
+    /// Blocking. The agent's own record of a conversation, if Antro can read it.
+    fn history(&self, _native_id: &str) -> Option<History> {
         None
     }
     fn command(&self, config: &LaunchConfig) -> Command;

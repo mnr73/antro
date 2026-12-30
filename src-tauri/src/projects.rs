@@ -119,6 +119,26 @@ pub async fn update(db: &SqlitePool, id: &str, input: ProjectInput) -> Result<Pr
     .ok_or(Error::NotFound)
 }
 
+/// The project for a folder, created (named after it) if there is none.
+pub async fn for_folder(db: &SqlitePool, folder: &str) -> Result<Project> {
+    let input = ProjectInput {
+        name: Path::new(folder)
+            .file_name()
+            .map_or_else(|| folder.to_owned(), |n| n.to_string_lossy().into_owned()),
+        description: String::new(),
+        path: folder.to_owned(),
+        preferred_agent: None,
+        preferred_model: None,
+        instructions: String::new(),
+    }
+    .validated()?;
+    let existing = list(db).await?.into_iter().find(|p| p.path == input.path);
+    match existing {
+        Some(project) => Ok(project),
+        None => create(db, input).await,
+    }
+}
+
 /// Removes the project and its session records. Never touches the folder on disk.
 pub async fn delete(db: &SqlitePool, id: &str) -> Result<()> {
     let result = sqlx::query("DELETE FROM projects WHERE id = ?1")

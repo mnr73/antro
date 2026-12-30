@@ -1,0 +1,165 @@
+//! Everything the UI can ask of the core, by name. Results and arguments are JSON so the same
+//! calls work across the core's socket.
+
+use std::path::PathBuf;
+
+use serde::{de::DeserializeOwned, Serialize};
+use serde_json::Value;
+
+use crate::{
+    adapters::{Capabilities, Detection},
+    error::{Error, Result},
+    events::{AntroEvent, EventBus, LogLevel},
+    manager::SessionManager,
+    permissions,
+    projects::{self, ProjectInput},
+    repo,
+    sessions::{self, NewSession},
+    settings, usage,
+};
+
+pub struct Core {
+    pub db: sqlx::SqlitePool,
+    pub bus: EventBus,
+    pub sessions: SessionManager,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentInfo {
+    id: &'static str,
+    display_name: &'static str,
+    capabilities: Capabilities,
+    detection: Detection,
+}
+
+fn arg<T: DeserializeOwned>(params: &Value, name: &str) -> Result<T> {
+    serde_json::from_value(params[name].clone())
+        .map_err(|e| Error::Invalid(format!("bad argument `{name}`: {e}")))
+}
+
+fn json(value: impl Serialize) -> Result<Value> {
+    serde_json::to_value(value).map_err(|e| Error::Invalid(format!("unserializable result: {e}")))
+}
+
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| Error::Invalid(format!("background task failed: {e}")))
+}
+
+impl Core {
+    pub async fn call(&self, method: &str, params: &Value) -> Result<Value> {
+        let id = || arg::<String>(params, "id");
+        let session = || arg::<String>(params, "sessionId");
+        match method {
+            "list_projects" => json(projects::list(&self.db).await?),
+            "create_project" => {
+                let input: ProjectInput = arg(params, "input")?;
+                json(projects::create(&self.db, input).await?)
+            }
+            "update_project" => {
+                let input: ProjectInput = arg(params, "input")?;
+                json(projects::update(&self.db, &id()?, input).await?)
+            }
+            "delete_project" => {
+                let id = id()?;
+                for session in sessions::list(&self.db).await? {
+                    if session.project_id == id {
+                        self.sessions.delete(&session.id).await?;
+                    }
+                }
+                json(projects::delete(&self.db, &id).await?)
+            }
+            "inspect_path" => {
+                let path: PathBuf = arg(params, "path")?;
+                json(blocking(move || repo::inspect(&path)).await?)
+            }
+            "list_sessions" => json(sessions::list(&self.db).await?),
+            "list_agents" => {
+                let adapters = self.sessions.adapters().to_vec();
+                json(
+                    blocking(move || {
+                        adapters
+                            .iter()
+                            .map(|a| AgentInfo {
+                                id: a.id(),
+                                display_name: a.display_name(),
+                                capabilities: a.capabilities(),
+                                detection: a.detect(),
+                            })
+                            .collect::<Vec<_>>()
+                    })
+                    .await?,
+                )
+            }
+            "create_session" => {
+                let input: NewSession = arg(params, "input")?;
+                json(self.sessions.create(input).await?)
+            }
+            "terminal_sessions" => json(self.sessions.terminal_sessions().await?),
+            "import_session" => {
+                let agent: String = arg(params, "agent")?;
+                let native: String = arg(params, "nativeId")?;
+                json(self.sessions.import(&agent, &native).await?)
+            }
+            "send_message" => {
+                let text: String = arg(params, "text")?;
+                json(self.sessions.send(&session()?, &text).await?)
+            }
+            "stop_session" => json(self.sessions.stop(&session()?).await?),
+            "delete_session" => json(self.sessions.delete(&session()?).await?),
+            "get_transcript" => json(self.sessions.transcript(&session()?).await?),
+            "respond_permission" => {
+                let request: String = arg(params, "requestId")?;
+                let decision = arg(params, "decision")?;
+                json(
+                    self.sessions
+                        .respond(&session()?, &request, decision)
+                        .await?,
+                )
+            }
+            "pending_permissions" => json(permissions::pending(&self.db).await?),
+            "permission_log" => json(permissions::recent(&self.db).await?),
+            "agent_account" => {
+                let agent: String = arg(params, "agent")?;
+                let adapter = self
+                    .sessions
+                    .adapters()
+                    .iter()
+                    .find(|a| a.id() == agent)
+                    .cloned()
+                    .ok_or(Error::NotFound)?;
+                let report = blocking(move || adapter.account())
+                    .await?
+                    .ok_or_else(|| Error::Invalid("this agent has no account report".into()))?
+                    .map_err(Error::Invalid)?;
+                json(report)
+            }
+            "agent_usage" => {
+                let agent: String = arg(params, "agent")?;
+                json(usage::summary(&self.db, &agent).await?)
+            }
+            "get_setting" => {
+                let key: String = arg(params, "key")?;
+                json(settings::get(&self.db, &key).await?)
+            }
+            "set_setting" => {
+                let key: String = arg(params, "key")?;
+                let value: String = arg(params, "value")?;
+                json(settings::set(&self.db, &key, &value).await?)
+            }
+            // Lets Settings verify the core → UI event path.
+            "emit_test_event" => {
+                self.bus.publish(AntroEvent::Log {
+                    session_id: None,
+                    level: LogLevel::Info,
+                    source: "settings".into(),
+                    message: arg(params, "message")?,
+                });
+                Ok(Value::Null)
+            }
+            other => Err(Error::Invalid(format!("the core has no `{other}` call"))),
+        }
+    }
+}

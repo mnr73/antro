@@ -10,8 +10,8 @@ use std::{
 use serde_json::{json, Value};
 
 use super::{
-    claude_account, AccountReport, AgentAdapter, Capabilities, Detection, LaunchConfig, Output,
-    Translator,
+    claude_account, claude_history, AccountReport, AgentAdapter, Capabilities, Detection, History,
+    LaunchConfig, Output, TerminalSession, Translator,
 };
 use crate::events::{AntroEvent, Decision, Role, ToolStatus};
 
@@ -34,6 +34,7 @@ const NESTING_ENV: [&str; 8] = [
 pub struct ClaudeCodeAdapter {
     program: OsString,
     prefix_args: Vec<OsString>,
+    config_dir: PathBuf,
 }
 
 impl Default for ClaudeCodeAdapter {
@@ -62,7 +63,14 @@ impl ClaudeCodeAdapter {
         Self {
             program,
             prefix_args,
+            config_dir: claude_history::config_dir(),
         }
+    }
+
+    /// For tests: where conversations are read from.
+    pub fn with_config_dir(mut self, dir: PathBuf) -> Self {
+        self.config_dir = dir;
+        self
     }
 
     fn base(&self) -> Command {
@@ -126,6 +134,18 @@ impl AgentAdapter for ClaudeCodeAdapter {
 
     fn account(&self) -> Option<Result<AccountReport, String>> {
         Some(claude_account::fetch(self.base()))
+    }
+
+    fn terminal_sessions(&self) -> Vec<TerminalSession> {
+        claude_history::list(&self.config_dir)
+    }
+
+    fn history_stamp(&self, native_id: &str) -> Option<i64> {
+        claude_history::stamp(&self.config_dir, native_id)
+    }
+
+    fn history(&self, native_id: &str) -> Option<History> {
+        claude_history::history(&self.config_dir, native_id)
     }
 
     fn command(&self, config: &LaunchConfig) -> Command {

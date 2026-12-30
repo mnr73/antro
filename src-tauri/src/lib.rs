@@ -1,4 +1,5 @@
 pub mod adapters;
+pub mod core;
 pub mod db;
 pub mod error;
 pub mod events;
@@ -13,88 +14,75 @@ pub mod supervisor;
 pub mod transcript;
 pub mod usage;
 
-mod commands;
+use std::path::PathBuf;
 
-use std::sync::Arc;
-
-use tauri::{Emitter, Manager, RunEvent};
+use serde_json::{json, Value};
+use tauri::{Emitter, Manager, State};
 
 use crate::{
-    adapters::claude::ClaudeCodeAdapter,
-    events::{EventBus, UI_CHANNEL},
-    manager::SessionManager,
+    core::{Client, Notice},
+    events::UI_CHANNEL,
 };
 
-pub struct AppState {
-    pub db: sqlx::SqlitePool,
-    pub bus: EventBus,
-    pub sessions: SessionManager,
+/// Connection state of the core, for the UI.
+const CORE_CHANNEL: &str = "antro://core";
+
+#[tauri::command]
+async fn core_call(
+    client: State<'_, Client>,
+    method: String,
+    params: Option<Value>,
+) -> Result<Value, Value> {
+    client.call(&method, params.unwrap_or_default()).await
 }
 
+/// Runs the core or its launcher if asked to on the command line, the window otherwise.
 pub fn run() {
+    let mut args = std::env::args_os().skip(1);
+    let mode = args.next();
+    let data_dir = args.next().map(PathBuf::from);
+    let result = match (mode.as_ref().and_then(|m| m.to_str()), data_dir) {
+        (Some("--core"), Some(dir)) => core::run(dir),
+        (Some("--launch-core"), Some(dir)) => std::env::current_exe()
+            .and_then(|exe| core::launch(&exe, &dir))
+            .map_err(Into::into),
+        _ => return window(),
+    };
+    if let Err(err) = result {
+        eprintln!("antro core: {err}");
+        std::process::exit(1);
+    }
+}
+
+fn window() {
+    // An AppImage's own binary disappears with its mount; launch the image instead.
+    let exe = std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_exe().ok());
+    let build = exe.as_deref().map_or(0, core::build_of);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
-        .setup(|app| {
-            let db_path = app.path().app_data_dir()?.join("antro.db");
-            let db = tauri::async_runtime::block_on(db::open(&db_path))?;
-            let bus = EventBus::new();
-
-            let mut events = bus.subscribe();
+        .setup(move |app| {
+            let data_dir = app.path().app_data_dir()?;
             let handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                use tokio::sync::broadcast::error::RecvError;
-                loop {
-                    match events.recv().await {
-                        Ok(event) => {
-                            if let Err(err) = handle.emit(UI_CHANNEL, &event) {
-                                eprintln!("failed to emit event: {err}");
-                            }
+            let client = tauri::async_runtime::block_on(async {
+                Client::start(data_dir, exe, build, move |notice| {
+                    let sent = match notice {
+                        Notice::Event(event) => handle.emit(UI_CHANNEL, event),
+                        Notice::Connected { outdated } => {
+                            handle.emit(CORE_CHANNEL, json!({ "outdated": outdated }))
                         }
-                        Err(RecvError::Lagged(n)) => eprintln!("event bus dropped {n} events"),
-                        Err(RecvError::Closed) => break,
+                    };
+                    if let Err(err) = sent {
+                        eprintln!("failed to emit event: {err}");
                     }
-                }
+                })
             });
-
-            tauri::async_runtime::block_on(crate::sessions::recover(&db))?;
-            let sessions = SessionManager::new(
-                db.clone(),
-                bus.clone(),
-                vec![Arc::new(ClaudeCodeAdapter::default())],
-            );
-            app.manage(AppState { db, bus, sessions });
+            app.manage(client);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            commands::list_projects,
-            commands::create_project,
-            commands::update_project,
-            commands::delete_project,
-            commands::inspect_path,
-            commands::list_sessions,
-            commands::list_agents,
-            commands::create_session,
-            commands::send_message,
-            commands::stop_session,
-            commands::delete_session,
-            commands::get_transcript,
-            commands::respond_permission,
-            commands::pending_permissions,
-            commands::permission_log,
-            commands::agent_account,
-            commands::agent_usage,
-            commands::get_setting,
-            commands::set_setting,
-            commands::emit_test_event,
-        ])
-        .build(tauri::generate_context!())
-        .expect("error while building Antro")
-        .run(|app, event| {
-            if let RunEvent::Exit = event {
-                if let Some(state) = app.try_state::<AppState>() {
-                    tauri::async_runtime::block_on(state.sessions.stop_all());
-                }
-            }
-        });
+        .invoke_handler(tauri::generate_handler![core_call])
+        .run(tauri::generate_context!())
+        .expect("error while building Antro");
 }

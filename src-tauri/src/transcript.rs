@@ -119,6 +119,63 @@ pub async fn end_tool(
     Ok(())
 }
 
+/// Replaces what Antro has with the agent's own record.
+pub async fn replace(db: &SqlitePool, session_id: &str, entries: &[Entry]) -> Result<()> {
+    let mut tx = db.begin().await?;
+    for table in ["messages", "tool_calls"] {
+        let sql = format!("DELETE FROM {table} WHERE session_id = ?1");
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(session_id.to_owned())
+            .execute(&mut *tx)
+            .await?;
+    }
+    let now = now_ms();
+    for (seq, entry) in (1_i64..).zip(entries) {
+        match entry {
+            Entry::Message { id, role, content } => {
+                sqlx::query(
+                    "INSERT OR REPLACE INTO messages
+                         (session_id, id, seq, role, content, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                )
+                .bind(session_id.to_owned())
+                .bind(id.clone())
+                .bind(seq)
+                .bind(role_name(*role))
+                .bind(content.clone())
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+            }
+            Entry::Tool {
+                id,
+                name,
+                input,
+                status,
+                output,
+            } => {
+                sqlx::query(
+                    "INSERT OR REPLACE INTO tool_calls
+                         (session_id, id, seq, name, input, output, status, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                )
+                .bind(session_id.to_owned())
+                .bind(id.clone())
+                .bind(seq)
+                .bind(name.clone())
+                .bind(input.to_string())
+                .bind(output.clone())
+                .bind(status_name(*status))
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 pub async fn running_tools(db: &SqlitePool, session_id: &str) -> Result<Vec<String>> {
     Ok(sqlx::query_scalar(
         "SELECT id FROM tool_calls WHERE session_id = ?1 AND status = 'running' ORDER BY seq",

@@ -9,6 +9,8 @@ export type View =
 export const useUiStore = defineStore("ui", () => {
     const view = ref<View>("dashboard");
     const paletteOpen = ref(false);
+    /** The running core is older than this window and will be replaced when idle. */
+    const coreOutdated = ref(false);
     /** `null` closed, `"new"` creating, otherwise the project being edited. */
     const projectForm = ref<Project | "new" | null>(null);
 
@@ -21,5 +23,13 @@ export const useUiStore = defineStore("ui", () => {
         view.value = "chat";
     }
 
-    return { view, paletteOpen, projectForm, activeSessionId, newSessionFor, openSession };
+    return {
+        view,
+        paletteOpen,
+        coreOutdated,
+        projectForm,
+        activeSessionId,
+        newSessionFor,
+        openSession,
+    };
 });

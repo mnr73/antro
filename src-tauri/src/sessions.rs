@@ -126,6 +126,43 @@ pub async fn set_native_id(db: &SqlitePool, id: &str, native: &str) -> Result<()
     Ok(())
 }
 
+pub async fn native_ids(db: &SqlitePool) -> Result<std::collections::HashSet<String>> {
+    let ids: Vec<String> = sqlx::query_scalar(
+        "SELECT native_session_id FROM sessions WHERE native_session_id IS NOT NULL",
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(ids.into_iter().collect())
+}
+
+pub async fn link(db: &SqlitePool, id: &str, native: &str, cwd: &str) -> Result<()> {
+    sqlx::query("UPDATE sessions SET native_session_id = ?2, cwd = ?3 WHERE id = ?1")
+        .bind(id.to_owned())
+        .bind(native.to_owned())
+        .bind(cwd.to_owned())
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub async fn terminal_mark(db: &SqlitePool, id: &str) -> Result<Option<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT terminal_mark FROM sessions WHERE id = ?1")
+            .bind(id.to_owned())
+            .fetch_one(db)
+            .await?,
+    )
+}
+
+pub async fn set_terminal_mark(db: &SqlitePool, id: &str, mark: Option<&str>) -> Result<()> {
+    sqlx::query("UPDATE sessions SET terminal_mark = ?2 WHERE id = ?1")
+        .bind(id.to_owned())
+        .bind(mark.map(str::to_owned))
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 pub async fn delete(db: &SqlitePool, id: &str) -> Result<()> {
     sqlx::query("DELETE FROM sessions WHERE id = ?1")
         .bind(id.to_owned())

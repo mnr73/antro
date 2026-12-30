@@ -5,6 +5,8 @@ import { ipc } from "@/lib/ipc";
 import type { AntroEvent, Role } from "@/types/events";
 import type { Entry } from "@/types/models";
 
+import { useSessionsStore } from "./sessions";
+
 export const useChatStore = defineStore("chat", () => {
     /** Only sessions that have been opened are tracked. */
     const transcripts = ref<Record<string, Entry[]>>({});
@@ -56,10 +58,18 @@ export const useChatStore = defineStore("chat", () => {
     async function load(sessionId: string) {
         transcripts.value[sessionId] ??= [];
         const saved = await ipc.getTranscript(sessionId);
-        // Keep what is still streaming and therefore not saved yet.
+        const sessions = useSessionsStore();
+        const state = sessions.sessions.find((s) => s.id === sessionId)?.state ?? "";
+        // While a turn runs, keep what is still streaming and therefore not saved yet. Otherwise
+        // the saved copy is the truth: a terminal's messages arrive under other ids.
         const known = new Set(saved.map((e) => `${e.kind}:${e.id}`));
-        const live = transcripts.value[sessionId].filter((e) => !known.has(`${e.kind}:${e.id}`));
-        transcripts.value[sessionId] = [...saved, ...live];
+        const live = sessions.isBusy(state)
+            ? transcripts.value[sessionId].filter((e) => !known.has(`${e.kind}:${e.id}`))
+            : [];
+        const next = [...saved, ...live];
+        if (JSON.stringify(next) !== JSON.stringify(transcripts.value[sessionId])) {
+            transcripts.value[sessionId] = next;
+        }
     }
 
     return { transcripts, drafts, load, apply };

@@ -9,6 +9,7 @@ use std::{
     time::Duration,
 };
 
+use serde::Serialize;
 use sqlx::SqlitePool;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -18,13 +19,23 @@ use tokio::{
 };
 
 use crate::{
-    adapters::{AgentAdapter, LaunchConfig, Output, Translator},
+    adapters::{AgentAdapter, LaunchConfig, Output, TerminalSession, Translator},
     error::{Error, Result},
     events::{AntroEvent, Decision, EventBus, LogLevel, Role, SessionState, ToolStatus},
     permissions::{self, NewRequest},
+    projects,
     sessions::{self, NewSession, Session},
-    supervisor, transcript, usage,
+    supervisor,
+    transcript::{self, Entry},
+    usage,
 };
+
+#[derive(Serialize)]
+pub struct TerminalEntry {
+    pub agent: &'static str,
+    #[serde(flatten)]
+    pub session: TerminalSession,
+}
 
 struct Live {
     generation: u64,
@@ -54,6 +65,7 @@ fn locked(map: &LiveMap) -> MutexGuard<'_, HashMap<String, Live>> {
 }
 
 pub struct SessionManager {
+    seen: Mutex<HashMap<String, i64>>,
     db: SqlitePool,
     bus: EventBus,
     adapters: Vec<Arc<dyn AgentAdapter>>,
@@ -66,6 +78,7 @@ pub struct SessionManager {
 impl SessionManager {
     pub fn new(db: SqlitePool, bus: EventBus, adapters: Vec<Arc<dyn AgentAdapter>>) -> Self {
         Self {
+            seen: Mutex::default(),
             db,
             bus,
             adapters,
@@ -92,12 +105,122 @@ impl SessionManager {
         sessions::create(&self.db, new).await
     }
 
+    pub async fn terminal_sessions(&self) -> Result<Vec<TerminalEntry>> {
+        let linked = sessions::native_ids(&self.db).await?;
+        let adapters = self.adapters.clone();
+        let found = tokio::task::spawn_blocking(move || {
+            adapters
+                .iter()
+                .flat_map(|a| {
+                    let agent = a.id();
+                    a.terminal_sessions()
+                        .into_iter()
+                        .map(move |session| TerminalEntry { agent, session })
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .map_err(|e| Error::Invalid(format!("could not read terminal sessions: {e}")))?;
+        Ok(found
+            .into_iter()
+            .filter(|e| !linked.contains(&e.session.native_id))
+            .collect())
+    }
+
+    /// Links a terminal conversation, creating a project for its folder if needed.
+    pub async fn import(&self, agent: &str, native_id: &str) -> Result<Session> {
+        let found = self
+            .terminal_sessions()
+            .await?
+            .into_iter()
+            .find(|e| e.agent == agent && e.session.native_id == native_id)
+            .ok_or(Error::NotFound)?
+            .session;
+        let _guard = self.ops.lock().await;
+        let project = projects::for_folder(&self.db, &found.cwd).await?;
+        let session = sessions::create(
+            &self.db,
+            NewSession {
+                project_id: project.id,
+                agent: agent.into(),
+                title: found.title,
+                model: None,
+            },
+        )
+        .await?;
+        // Resuming only works from the folder the conversation started in.
+        sessions::link(&self.db, &session.id, native_id, &found.cwd).await?;
+        self.sync_locked(&session.id).await?;
+        sessions::get(&self.db, &session.id).await
+    }
+
+    /// Copies the conversation in again if a terminal has added to it.
+    async fn sync_locked(&self, session_id: &str) -> Result<()> {
+        let session = sessions::get(&self.db, session_id).await?;
+        let Some(native) = session.native_session_id.clone() else {
+            return Ok(());
+        };
+        if is_busy(&session.state) {
+            return Ok(());
+        }
+        let adapter = self.adapter(&session.agent)?;
+        let stamp = adapter.history_stamp(&native);
+        if stamp.is_none() || self.seen(session_id) == stamp {
+            return Ok(());
+        }
+        let history = tokio::task::spawn_blocking(move || adapter.history(&native))
+            .await
+            .map_err(|e| Error::Invalid(format!("could not read the history: {e}")))?;
+        let Some(history) = history else {
+            return Ok(());
+        };
+        let mark = history.terminal_mark;
+        if mark.is_some() && mark != sessions::terminal_mark(&self.db, session_id).await? {
+            // A process started before those messages would not know about them.
+            self.stop_process(session_id).await;
+            transcript::replace(&self.db, session_id, &history.entries).await?;
+            sessions::set_terminal_mark(&self.db, session_id, mark.as_deref()).await?;
+        }
+        if let Some(stamp) = stamp {
+            self.seen
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(session_id.into(), stamp);
+        }
+        Ok(())
+    }
+
+    /// The history stamp last copied from, so an unchanged file is not parsed again.
+    fn seen(&self, session_id: &str) -> Option<i64> {
+        self.seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(session_id)
+            .copied()
+    }
+
+    pub async fn transcript(&self, session_id: &str) -> Result<Vec<Entry>> {
+        let _guard = self.ops.lock().await;
+        self.sync_locked(session_id).await?;
+        transcript::load(&self.db, session_id).await
+    }
+
+    /// How many sessions have an agent in the middle of a turn.
+    pub async fn busy(&self) -> Result<usize> {
+        Ok(sessions::list(&self.db)
+            .await?
+            .iter()
+            .filter(|s| is_busy(&s.state))
+            .count())
+    }
+
     /// Sends one user turn, starting or resuming the agent process if needed.
     pub async fn send(&self, session_id: &str, text: &str) -> Result<()> {
         if text.trim().is_empty() {
             return Err(Error::Invalid("message is empty".into()));
         }
         let _guard = self.ops.lock().await;
+        self.sync_locked(session_id).await?;
         let session = sessions::get(&self.db, session_id).await?;
         if is_busy(&session.state) {
             return Err(Error::Invalid("the agent is still working".into()));
@@ -191,6 +314,21 @@ impl SessionManager {
             })
             .map_err(|_| gone())?;
         answered.await.map_err(|_| gone())?
+    }
+
+    /// Ends the process and leaves the session as it was.
+    async fn stop_process(&self, session_id: &str) {
+        let Ok(before) = sessions::get(&self.db, session_id).await else {
+            return;
+        };
+        if locked(&self.live).contains_key(session_id) {
+            self.stop_locked(session_id).await;
+            let _ = sqlx::query("UPDATE sessions SET state = ?2 WHERE id = ?1")
+                .bind(session_id.to_owned())
+                .bind(before.state)
+                .execute(&self.db)
+                .await;
+        }
     }
 
     async fn stop_locked(&self, session_id: &str) {
@@ -566,13 +704,16 @@ mod tests {
     use std::path::Path;
 
     use super::*;
-    use crate::{adapters::claude::ClaudeCodeAdapter, db, projects, transcript::Entry};
+    use crate::{adapters::claude::ClaudeCodeAdapter, db};
 
     /// A stand-in CLI: logs its arguments, then answers each input line.
     const FAKE: &str = r#"
 echo "$@" >> args.log
+# Like the real CLI, a resumed conversation keeps its id.
+sid=native-1
+for arg in "$@"; do case "$arg" in --resume=*) sid=${arg#--resume=} ;; esac; done
 while read -r line; do
-  echo '{"type":"system","subtype":"init","session_id":"native-1"}'
+  echo '{"type":"system","subtype":"init","session_id":"'"$sid"'"}'
   case "$line" in
     *hang*)
       echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m"}}}'
@@ -615,7 +756,8 @@ done
         .await
         .unwrap();
         let adapter =
-            ClaudeCodeAdapter::with_program("sh".into(), vec![dir.join("fake.sh").into()]);
+            ClaudeCodeAdapter::with_program("sh".into(), vec![dir.join("fake.sh").into()])
+                .with_config_dir(dir.join("claude"));
         let manager = SessionManager::new(pool, EventBus::new(), vec![Arc::new(adapter)]);
         let session = manager
             .create(NewSession {
@@ -760,6 +902,46 @@ done
         assert_eq!(log[0].decision.as_deref(), Some("cancelled"));
         assert!(!dir.path().join("answers.log").exists());
         assert!(manager.respond(&id, "r1", Decision::Allow).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn terminal_sessions_import_and_stay_in_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let (manager, _) = setup(dir.path()).await;
+        let history = dir.path().join("claude/projects/-x");
+        std::fs::create_dir_all(&history).unwrap();
+        let file = history.join("term-1.jsonl");
+        let line = |uuid: &str, entry: &str, text: &str| {
+            let record = serde_json::json!({
+                "type": "user", "uuid": uuid, "entrypoint": entry, "cwd": dir.path(),
+                "message": { "content": text },
+            });
+            format!("{record}\n")
+        };
+        std::fs::write(&file, line("1", "cli", "from the terminal")).unwrap();
+
+        assert_eq!(manager.terminal_sessions().await.unwrap().len(), 1);
+        let session = manager.import("claude", "term-1").await.unwrap();
+        assert_eq!(session.title, "from the terminal");
+        assert!(manager.terminal_sessions().await.unwrap().is_empty());
+        assert_eq!(manager.transcript(&session.id).await.unwrap().len(), 1);
+
+        manager.send(&session.id, "go on").await.unwrap();
+        until(async || state(&manager, &session.id).await == "idle").await;
+        let args = std::fs::read_to_string(dir.path().join("args.log")).unwrap();
+        assert!(args.contains("--resume=term-1") && !args.contains("--fork"));
+
+        // The terminal carries on; Antro picks it up and restarts its stale process.
+        let more = std::fs::read_to_string(&file).unwrap() + &line("2", "cli", "more typing");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        std::fs::write(&file, more).unwrap();
+        let entries = manager.transcript(&session.id).await.unwrap();
+        assert!(
+            matches!(entries.last(), Some(Entry::Message { content, .. }) if content == "more typing")
+        );
+        assert_eq!(state(&manager, &session.id).await, "idle");
+        assert!(locked(&manager.live).is_empty());
+        manager.stop_all().await;
     }
 
     /// Spends real subscription quota: `cargo test live_claude -- --ignored`.
