@@ -28,10 +28,9 @@ const resumable = computed(
         (session.value.state === "stopped" || session.value.state === "failed"),
 );
 const error = ref<string | null>(null);
-const drafts = ref<Record<string, string>>({});
 const draft = computed({
-    get: () => drafts.value[ui.activeSessionId ?? ""] ?? "",
-    set: (value) => (drafts.value[ui.activeSessionId ?? ""] = value),
+    get: () => chat.drafts[ui.activeSessionId ?? ""] ?? "",
+    set: (value) => (chat.drafts[ui.activeSessionId ?? ""] = value),
 });
 const confirmingDelete = ref(false);
 /** Follow the stream only while the reader is at the bottom. */
@@ -81,13 +80,13 @@ async function send() {
     const id = ui.activeSessionId;
     const text = draft.value;
     if (!id || !text.trim() || busy.value) return;
-    drafts.value[id] = "";
+    chat.drafts[id] = "";
     pinned = true;
     await attempt(async () => {
         try {
             await sessions.send(id, text);
         } catch (err) {
-            drafts.value[id] = text;
+            chat.drafts[id] = text;
             throw err;
         }
     });

@@ -23,14 +23,15 @@ const ui = useUiStore();
             </tr>
         </thead>
         <tbody>
-            <tr v-for="session in store.sessions" :key="session.id" class="border-line border-b">
+            <tr
+                v-for="session in store.sessions"
+                :key="session.id"
+                class="border-line hover:bg-panel-2 cursor-pointer border-b"
+                @click="ui.openSession(session.id)"
+            >
                 <td class="py-2">
-                    <button
-                        type="button"
-                        class="text-ink hover:underline"
-                        dir="auto"
-                        @click="ui.openSession(session.id)"
-                    >
+                    <!-- Keyboard access; its click bubbles to the row. -->
+                    <button type="button" class="text-ink" dir="auto">
                         {{ session.title }}
                     </button>
                     <div class="text-mut text-[11.5px]">{{ session.projectName }}</div>

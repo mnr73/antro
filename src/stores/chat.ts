@@ -9,6 +9,9 @@ export const useChatStore = defineStore("chat", () => {
     /** Only sessions that have been opened are tracked. */
     const transcripts = ref<Record<string, Entry[]>>({});
 
+    /** Unsent composer text, kept while the user looks elsewhere. */
+    const drafts = ref<Record<string, string>>({});
+
     function message(entries: Entry[], id: string, role: Role) {
         let entry = entries.find((e) => e.kind === "message" && e.id === id);
         if (!entry) {
@@ -59,5 +62,5 @@ export const useChatStore = defineStore("chat", () => {
         transcripts.value[sessionId] = [...saved, ...live];
     }
 
-    return { transcripts, load, apply };
+    return { transcripts, drafts, load, apply };
 });

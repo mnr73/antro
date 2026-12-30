@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Component } from "vue";
+import { type Component, computed } from "vue";
 import Projects from "~icons/lucide/folder";
 import Dashboard from "~icons/lucide/layout-grid";
 import Sessions from "~icons/lucide/message-square";
@@ -11,6 +11,9 @@ import Providers from "~icons/lucide/zap";
 import { type View, useUiStore } from "@/stores/ui";
 
 const ui = useUiStore();
+
+/** An open chat belongs to Sessions. */
+const active = computed(() => (ui.view === "chat" ? "sessions" : ui.view));
 
 const items: { view: View; label: string; icon: Component }[] = [
     { view: "dashboard", label: "Dashboard", icon: Dashboard },
@@ -33,10 +36,10 @@ const items: { view: View; label: string; icon: Component }[] = [
             type="button"
             :title="item.label"
             :aria-label="item.label"
-            :aria-current="ui.view === item.view ? 'page' : undefined"
+            :aria-current="active === item.view ? 'page' : undefined"
             class="rounded-control grid size-[38px] place-items-center"
             :class="[
-                ui.view === item.view ? 'bg-panel-2 text-ink' : 'text-rail hover:text-ink',
+                active === item.view ? 'bg-panel-2 text-ink' : 'text-rail hover:text-ink',
                 item.view === 'settings' && 'mt-auto',
             ]"
             @click="ui.view = item.view"
