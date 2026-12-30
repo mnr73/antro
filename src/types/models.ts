@@ -78,3 +78,26 @@ export type Entry =
           status: ToolStatus;
           output: string;
       };
+
+export interface PermissionRecord {
+    sessionId: string;
+    requestId: string;
+    cwd: string;
+    tool: string;
+    /** JSON text of the tool input. */
+    input: string;
+    description: string;
+    sessionScope: string | null;
+    decision: string | null;
+    requestedAt: number;
+    decidedAt: number | null;
+}
+
+export interface PendingPermission {
+    sessionId: string;
+    requestId: string;
+    tool: string;
+    input: unknown;
+    description: string;
+    sessionScope: string | null;
+}

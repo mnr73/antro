@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 
+import ApprovalCard from "@/components/ApprovalCard.vue";
 import StatusPill from "@/components/StatusPill.vue";
 import ToolCard from "@/components/ToolCard.vue";
 import Button from "@/components/ui/Button.vue";
@@ -9,6 +10,7 @@ import { errorMessage, ipc, openExternal } from "@/lib/ipc";
 import { renderMarkdown } from "@/lib/markdown";
 import { useAgentsStore } from "@/stores/agents";
 import { useChatStore } from "@/stores/chat";
+import { usePermissionsStore } from "@/stores/permissions";
 import { useSessionsStore } from "@/stores/sessions";
 import { useUiStore } from "@/stores/ui";
 
@@ -16,11 +18,13 @@ const ui = useUiStore();
 const sessions = useSessionsStore();
 const chat = useChatStore();
 const agents = useAgentsStore();
+const permissions = usePermissionsStore();
 const scroller = useTemplateRef("scroller");
 
 const session = computed(() => sessions.sessions.find((s) => s.id === ui.activeSessionId));
 const entries = computed(() => chat.transcripts[ui.activeSessionId ?? ""] ?? []);
-const busy = computed(() => session.value?.state === "running");
+const busy = computed(() => sessions.isBusy(session.value?.state ?? ""));
+const requests = computed(() => permissions.forSession(ui.activeSessionId ?? ""));
 const resumable = computed(
     () =>
         !!session.value?.nativeSessionId &&
@@ -53,7 +57,7 @@ watch(
 );
 
 watch(
-    entries,
+    [entries, () => requests.value.length],
     async () => {
         if (!pinned) return;
         await nextTick();
@@ -142,7 +146,7 @@ const remove = () =>
         <div ref="scroller" class="min-h-0 flex-1 overflow-y-auto" @scroll="onScroll">
             <div class="mx-auto flex max-w-[780px] flex-col gap-3 px-6 py-5">
                 <p v-if="entries.length === 0" class="text-faint">
-                    Send a message to start. Actions that need approval are denied for now.
+                    Send a message to start. The agent asks before actions that need approval.
                 </p>
                 <template v-for="entry in entries" :key="`${entry.kind}:${entry.id}`">
                     <ToolCard v-if="entry.kind === 'tool'" :tool="entry" />
@@ -160,7 +164,10 @@ const remove = () =>
                         v-html="renderMarkdown(entry.content)"
                     />
                 </template>
-                <p v-if="busy" class="text-faint animate-pulse text-[12px]">Working…</p>
+                <ApprovalCard v-for="r in requests" :key="r.requestId" :request="r" />
+                <p v-if="session.state === 'running'" class="text-faint animate-pulse text-[12px]">
+                    Working…
+                </p>
                 <p v-if="sessions.failures[session.id]" role="alert" class="text-warn" dir="auto">
                     {{ sessions.failures[session.id] }}
                 </p>

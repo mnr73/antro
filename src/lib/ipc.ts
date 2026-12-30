@@ -4,12 +4,13 @@ import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
-import type { AntroEvent } from "@/types/events";
+import type { AntroEvent, Decision } from "@/types/events";
 import type {
     AgentInfo,
     Entry,
     NewSession,
     PathInfo,
+    PermissionRecord,
     Project,
     ProjectInput,
     Session,
@@ -44,6 +45,10 @@ export const ipc = {
     stopSession: (sessionId: string) => call<void>("stop_session", { sessionId }),
     deleteSession: (sessionId: string) => call<void>("delete_session", { sessionId }),
     getTranscript: (sessionId: string) => call<Entry[]>("get_transcript", { sessionId }),
+    respondPermission: (sessionId: string, requestId: string, decision: Decision) =>
+        call<void>("respond_permission", { sessionId, requestId, decision }),
+    pendingPermissions: () => call<PermissionRecord[]>("pending_permissions"),
+    permissionLog: () => call<PermissionRecord[]>("permission_log"),
     emitTestEvent: (message: string) => call<void>("emit_test_event", { message }),
 };
 

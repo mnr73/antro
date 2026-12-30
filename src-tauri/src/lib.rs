@@ -3,6 +3,7 @@ pub mod db;
 pub mod error;
 pub mod events;
 pub mod manager;
+pub mod permissions;
 pub mod projects;
 pub mod repo;
 pub mod secrets;
@@ -77,6 +78,9 @@ pub fn run() {
             commands::stop_session,
             commands::delete_session,
             commands::get_transcript,
+            commands::respond_permission,
+            commands::pending_permissions,
+            commands::permission_log,
             commands::get_setting,
             commands::set_setting,
             commands::emit_test_event,

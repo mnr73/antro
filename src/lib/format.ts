@@ -9,3 +9,11 @@ export function relativeTime(then: number, now = Date.now()): string {
 export function folderName(path: string): string {
     return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 }
+
+/** Makes invisible direction controls visible, so text cannot be reordered on screen. */
+export function revealControls(text: string): string {
+    return text.replace(
+        /[\u061c\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g,
+        (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    );
+}

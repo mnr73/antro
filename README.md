@@ -48,8 +48,8 @@ SSH for remote machines (later phase).
 
 ## Status
 
-**Phase 2 — first agent.** Claude Code sessions run in the chat with streaming, tool cards,
-stop and resume. Approvals are Phase 3: until then, actions that need permission are denied.
+**Phase 3 — permissions.** Claude Code sessions run in the chat with streaming, tool cards,
+stop, resume and approval cards; every decision is kept in an audit log.
 Exit gates still open are listed in the [roadmap](docs/roadmap.md).
 
 - Feasibility (incl. live probes of Claude Code 2.1.358 and OpenCode 2.7.0 on this machine):

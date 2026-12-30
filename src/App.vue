@@ -9,6 +9,7 @@ import ProjectForm from "@/components/ProjectForm.vue";
 import TopBar from "@/components/TopBar.vue";
 import { useAgentsStore } from "@/stores/agents";
 import { useEventsStore } from "@/stores/events";
+import { usePermissionsStore } from "@/stores/permissions";
 import { useProjectsStore } from "@/stores/projects";
 import { useSessionsStore } from "@/stores/sessions";
 import { useUiStore } from "@/stores/ui";
@@ -22,7 +23,11 @@ import Settings from "@/views/Settings.vue";
 const ui = useUiStore();
 
 onMounted(() => {
-    void useEventsStore().start();
+    // Listen first, then catch up, so no request falls in between.
+    void useEventsStore()
+        .start()
+        .then(() => usePermissionsStore().load())
+        .catch(() => {}); // Without the core, the stores above already say so.
     void useProjectsStore().load();
     void useSessionsStore().load();
     void useAgentsStore().load();

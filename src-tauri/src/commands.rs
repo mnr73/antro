@@ -6,7 +6,8 @@ use tauri::State;
 use crate::{
     adapters::{Capabilities, Detection},
     error::{Error, Result},
-    events::{AntroEvent, LogLevel},
+    events::{AntroEvent, Decision, LogLevel},
+    permissions::{self, PermissionRecord},
     projects::{self, Project, ProjectInput},
     repo::{self, PathInfo},
     sessions::{self, NewSession, Session},
@@ -131,4 +132,27 @@ pub fn emit_test_event(state: State<'_, AppState>, message: String) {
         source: "settings".into(),
         message,
     });
+}
+
+#[tauri::command]
+pub async fn respond_permission(
+    state: State<'_, AppState>,
+    session_id: String,
+    request_id: String,
+    decision: Decision,
+) -> Result<()> {
+    state
+        .sessions
+        .respond(&session_id, &request_id, decision)
+        .await
+}
+
+#[tauri::command]
+pub async fn pending_permissions(state: State<'_, AppState>) -> Result<Vec<PermissionRecord>> {
+    permissions::pending(&state.db).await
+}
+
+#[tauri::command]
+pub async fn permission_log(state: State<'_, AppState>) -> Result<Vec<PermissionRecord>> {
+    permissions::recent(&state.db).await
 }

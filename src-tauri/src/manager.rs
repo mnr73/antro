@@ -20,16 +20,31 @@ use tokio::{
 use crate::{
     adapters::{AgentAdapter, LaunchConfig, Output, Translator},
     error::{Error, Result},
-    events::{AntroEvent, EventBus, LogLevel, Role, SessionState, ToolStatus},
+    events::{AntroEvent, Decision, EventBus, LogLevel, Role, SessionState, ToolStatus},
+    permissions::{self, NewRequest},
     sessions::{self, NewSession, Session},
     supervisor, transcript,
 };
 
 struct Live {
     generation: u64,
-    input: mpsc::UnboundedSender<String>,
+    input: mpsc::UnboundedSender<Command>,
     stop: oneshot::Sender<()>,
     task: JoinHandle<()>,
+}
+
+enum Command {
+    Line(String),
+    Answer {
+        request_id: String,
+        decision: Decision,
+        done: oneshot::Sender<Result<()>>,
+    },
+}
+
+/// The agent is mid-turn, so it cannot take a new message.
+fn is_busy(state: &str) -> bool {
+    matches!(state, "running" | "waiting_approval")
 }
 
 type LiveMap = Arc<Mutex<HashMap<String, Live>>>;
@@ -84,7 +99,7 @@ impl SessionManager {
         }
         let _guard = self.ops.lock().await;
         let session = sessions::get(&self.db, session_id).await?;
-        if session.state == "running" {
+        if is_busy(&session.state) {
             return Err(Error::Invalid("the agent is still working".into()));
         }
         let adapter = self.adapter(&session.agent)?;
@@ -103,7 +118,7 @@ impl SessionManager {
         let line = adapter.encode_input(text);
         let delivered = locked(&self.live)
             .get(session_id)
-            .is_some_and(|l| l.input.send(line.clone()).is_ok());
+            .is_some_and(|l| l.input.send(Command::Line(line.clone())).is_ok());
         if delivered {
             return Ok(());
         }
@@ -126,7 +141,7 @@ impl SessionManager {
         let generation = self.generation.fetch_add(1, Ordering::Relaxed);
         let (input, input_rx) = mpsc::unbounded_channel();
         let (stop, stop_rx) = oneshot::channel();
-        let _ = input.send(line);
+        let _ = input.send(Command::Line(line));
         let translator = adapter.translator(session_id);
         let live = self.live.clone();
         let id = session_id.to_owned();
@@ -151,6 +166,31 @@ impl SessionManager {
             },
         );
         Ok(())
+    }
+
+    /// Relays the user's decision to the waiting agent.
+    pub async fn respond(
+        &self,
+        session_id: &str,
+        request_id: &str,
+        decision: Decision,
+    ) -> Result<()> {
+        if decision == Decision::Cancelled {
+            return Err(Error::Invalid("not a user decision".into()));
+        }
+        let gone = || Error::Invalid("the agent is no longer waiting for this".into());
+        let (done, answered) = oneshot::channel();
+        locked(&self.live)
+            .get(session_id)
+            .ok_or_else(gone)?
+            .input
+            .send(Command::Answer {
+                request_id: request_id.into(),
+                decision,
+                done,
+            })
+            .map_err(|_| gone())?;
+        answered.await.map_err(|_| gone())?
     }
 
     async fn stop_locked(&self, session_id: &str) {
@@ -191,6 +231,9 @@ struct Task {
     session_id: String,
     agent: String,
     model: Option<String>,
+    cwd: String,
+    /// Permission requests the user has not answered.
+    waiting: Vec<String>,
     /// Text streamed but not yet completed, kept so a stop does not lose it.
     partial: Vec<(String, String)>,
 }
@@ -209,6 +252,8 @@ impl Task {
             agent: session.agent.clone(),
             model: session.model.clone(),
             partial: Vec::new(),
+            cwd: session.cwd.clone(),
+            waiting: Vec::new(),
         }
     }
 
@@ -238,6 +283,8 @@ impl Task {
             Output::NativeSession(id) => {
                 sessions::set_native_id(&self.db, &self.session_id, &id).await?;
             }
+            // Handled by the loop, which owns stdin.
+            Output::Reply(_) => {}
             Output::TurnEnd { error: None } => self.set_state(SessionState::Idle).await?,
             Output::TurnEnd { error: Some(error) } => {
                 self.log(LogLevel::Error, &error);
@@ -287,20 +334,81 @@ impl Task {
                         transcript::end_tool(&self.db, &self.session_id, call_id, *status, output)
                             .await?;
                     }
+                    AntroEvent::PermissionRequest {
+                        request_id,
+                        tool,
+                        input,
+                        description,
+                        session_scope,
+                        ..
+                    } => {
+                        permissions::record(
+                            &self.db,
+                            NewRequest {
+                                session_id: &self.session_id,
+                                request_id,
+                                cwd: &self.cwd,
+                                tool,
+                                input,
+                                description,
+                                session_scope: session_scope.as_deref(),
+                            },
+                        )
+                        .await?;
+                        self.waiting.push(request_id.clone());
+                        self.set_state(SessionState::WaitingApproval).await?;
+                    }
+                    AntroEvent::PermissionResolved {
+                        request_id,
+                        decision,
+                        ..
+                    } => {
+                        permissions::decide(&self.db, &self.session_id, request_id, *decision)
+                            .await?;
+                        self.waiting.retain(|id| id != request_id);
+                    }
                     _ => {}
                 }
+                let resolved = matches!(event, AntroEvent::PermissionResolved { .. });
                 self.bus.publish(event);
+                if resolved && self.waiting.is_empty() {
+                    self.set_state(SessionState::Running).await?;
+                }
             }
         }
         Ok(())
     }
 
-    async fn apply_line(&mut self, translator: &mut dyn Translator, line: &str) {
+    /// Returns what must be written back to the agent.
+    async fn apply_line(&mut self, translator: &mut dyn Translator, line: &str) -> String {
+        let mut replies = String::new();
         for output in translator.line(line) {
-            if let Err(err) = self.apply(output).await {
+            if let Output::Reply(reply) = &output {
+                replies.push_str(reply);
+            } else if let Err(err) = self.apply(output).await {
                 self.log(LogLevel::Error, &err.to_string());
             }
         }
+        replies
+    }
+
+    /// Logs the decision, then returns the line that tells the agent.
+    async fn answer(
+        &mut self,
+        translator: &mut dyn Translator,
+        request_id: String,
+        decision: Decision,
+    ) -> Result<String> {
+        let line = translator
+            .answer(&request_id, decision)
+            .ok_or_else(|| Error::Invalid("this request was already answered".into()))?;
+        self.apply(Output::Event(AntroEvent::PermissionResolved {
+            session_id: self.session_id.clone(),
+            request_id,
+            decision,
+        }))
+        .await?;
+        Ok(line)
     }
 
     /// Closes whatever the process left open.
@@ -314,6 +422,16 @@ impl Task {
             }))
             .await?;
         }
+        // Closed directly: going through `apply` would report the session running again.
+        for request_id in std::mem::take(&mut self.waiting) {
+            permissions::decide(&self.db, &self.session_id, &request_id, Decision::Cancelled)
+                .await?;
+            self.bus.publish(AntroEvent::PermissionResolved {
+                session_id: self.session_id.clone(),
+                request_id,
+                decision: Decision::Cancelled,
+            });
+        }
         for call_id in transcript::running_tools(&self.db, &self.session_id).await? {
             self.apply(Output::Event(AntroEvent::ToolEnd {
                 session_id: self.session_id.clone(),
@@ -323,7 +441,7 @@ impl Task {
             }))
             .await?;
         }
-        let busy = sessions::get(&self.db, &self.session_id).await?.state == "running";
+        let busy = is_busy(&sessions::get(&self.db, &self.session_id).await?.state);
         match end {
             End::Stopped => self.set_state(SessionState::Stopped).await?,
             End::Exited if busy => {
@@ -347,7 +465,7 @@ impl Task {
         mut self,
         mut child: Child,
         mut translator: Box<dyn Translator>,
-        mut input: mpsc::UnboundedReceiver<String>,
+        mut input: mpsc::UnboundedReceiver<Command>,
         mut stop: oneshot::Receiver<()>,
     ) {
         let pid = child.id();
@@ -372,18 +490,34 @@ impl Task {
         let mut lines = BufReader::new(stdout).lines();
 
         let end = loop {
-            tokio::select! {
+            let outgoing = tokio::select! {
                 _ = &mut stop => break End::Stopped,
-                Some(line) = input.recv() => {
-                    if let Err(err) = stdin.write_all(line.as_bytes()).await {
-                        self.log(LogLevel::Error, &format!("could not reach the agent: {err}"));
-                        break End::Exited;
+                Some(command) = input.recv() => match command {
+                    Command::Line(line) => line,
+                    Command::Answer { request_id, decision, done } => {
+                        match self.answer(translator.as_mut(), request_id, decision).await {
+                            Ok(line) => {
+                                let _ = done.send(Ok(()));
+                                line
+                            }
+                            Err(err) => {
+                                let _ = done.send(Err(err));
+                                continue;
+                            }
+                        }
                     }
-                }
+                },
                 line = lines.next_line() => match line {
                     Ok(Some(line)) => self.apply_line(translator.as_mut(), &line).await,
                     _ => break End::Exited,
                 },
+            };
+            if let Err(err) = stdin.write_all(outgoing.as_bytes()).await {
+                self.log(
+                    LogLevel::Error,
+                    &format!("could not reach the agent: {err}"),
+                );
+                break End::Exited;
             }
         };
 
@@ -434,6 +568,13 @@ while read -r line; do
       echo $! > child.pid
       wait ;;
     *crash*) echo boom >&2; exit 3 ;;
+    *ask*)
+      echo '{"type":"assistant","message":{"id":"q","content":[{"type":"tool_use","id":"c2","name":"Bash","input":{"command":"ls"}}]}}'
+      echo '{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","tool_use_id":"c2","input":{"command":"ls"}}}'
+      read -r answer
+      echo "$answer" >> answers.log
+      echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"c2","content":"x"}]}}'
+      echo '{"type":"result","subtype":"success","is_error":false}' ;;
     *)
       echo '{"type":"assistant","message":{"id":"a","content":[{"type":"text","text":"hi"}]}}'
       echo '{"type":"result","subtype":"success","is_error":false}' ;;
@@ -555,6 +696,56 @@ done
         assert!(transcript::load(&manager.db, &id).await.unwrap().is_empty());
     }
 
+    #[tokio::test]
+    async fn approval_pauses_the_agent_and_is_audited() {
+        let dir = tempfile::tempdir().unwrap();
+        let (manager, id) = setup(dir.path()).await;
+
+        manager.send(&id, "ask").await.unwrap();
+        until(async || state(&manager, &id).await == "waiting_approval").await;
+        assert!(!dir.path().join("answers.log").exists());
+        assert!(manager.send(&id, "too soon").await.is_err());
+        assert_eq!(permissions::pending(&manager.db).await.unwrap().len(), 1);
+
+        manager.respond(&id, "r1", Decision::Reject).await.unwrap();
+        until(async || state(&manager, &id).await == "idle").await;
+        let answer = std::fs::read_to_string(dir.path().join("answers.log")).unwrap();
+        assert!(answer.contains(r#""behavior":"deny""#), "{answer}");
+        assert!(manager.respond(&id, "r1", Decision::Allow).await.is_err());
+        assert!(transcript::load(&manager.db, &id)
+            .await
+            .unwrap()
+            .iter()
+            .any(|e| matches!(
+                e,
+                Entry::Tool {
+                    status: ToolStatus::Denied,
+                    ..
+                }
+            )));
+
+        manager.delete(&id).await.unwrap();
+        let log = permissions::recent(&manager.db).await.unwrap();
+        assert_eq!(log[0].decision.as_deref(), Some("reject"));
+    }
+
+    #[tokio::test]
+    async fn stopping_while_waiting_cancels_the_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let (manager, id) = setup(dir.path()).await;
+
+        manager.send(&id, "ask").await.unwrap();
+        until(async || state(&manager, &id).await == "waiting_approval").await;
+        manager.stop(&id).await.unwrap();
+
+        assert_eq!(state(&manager, &id).await, "stopped");
+        assert!(permissions::pending(&manager.db).await.unwrap().is_empty());
+        let log = permissions::recent(&manager.db).await.unwrap();
+        assert_eq!(log[0].decision.as_deref(), Some("cancelled"));
+        assert!(!dir.path().join("answers.log").exists());
+        assert!(manager.respond(&id, "r1", Decision::Allow).await.is_err());
+    }
+
     /// Spends real subscription quota: `cargo test live_claude -- --ignored`.
     #[tokio::test]
     #[ignore = "needs a signed-in Claude Code and uses quota"]
@@ -629,6 +820,67 @@ done
             panic!("no reply: {entries:?}");
         };
         assert!(content.to_lowercase().contains("walrus"), "{content}");
+        manager.stop_all().await;
+    }
+
+    /// Spends real subscription quota, like the test above.
+    #[tokio::test]
+    #[ignore = "needs a signed-in Claude Code and uses quota"]
+    async fn live_claude_approvals() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, _) = setup(dir.path()).await;
+        let pool = db::open(&dir.path().join("antro.db")).await.unwrap();
+        let project = projects::list(&pool).await.unwrap().remove(0);
+        let manager = SessionManager::new(
+            pool,
+            EventBus::new(),
+            vec![Arc::new(ClaudeCodeAdapter::default())],
+        );
+        let id = manager
+            .create(NewSession {
+                project_id: project.id,
+                agent: "claude".into(),
+                title: "live".into(),
+                model: Some("haiku".into()),
+            })
+            .await
+            .unwrap()
+            .id;
+
+        // Runs one turn, answering every request the same way; returns how many came.
+        let turn = async |text: &str, decision: Decision| {
+            let mut asked = 0;
+            manager.send(&id, text).await.unwrap();
+            tokio::time::timeout(Duration::from_secs(120), async {
+                loop {
+                    match state(&manager, &id).await.as_str() {
+                        "waiting_approval" => {
+                            for r in permissions::pending(&manager.db).await.unwrap() {
+                                manager.respond(&id, &r.request_id, decision).await.unwrap();
+                                asked += 1;
+                            }
+                        }
+                        "running" => {}
+                        other => break assert_eq!(other, "idle"),
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            })
+            .await
+            .expect("turn did not finish");
+            asked
+        };
+
+        let touch = "Run exactly this shell command with the Bash tool: touch allowed.txt";
+        assert_eq!(turn(touch, Decision::AllowSession).await, 1);
+        assert!(dir.path().join("allowed.txt").exists());
+        std::fs::remove_file(dir.path().join("allowed.txt")).unwrap();
+        assert_eq!(turn(touch, Decision::Reject).await, 0, "asked again");
+        assert!(dir.path().join("allowed.txt").exists());
+
+        let mkdir = "Run exactly this shell command with the Bash tool: mkdir refused_dir";
+        assert!(turn(mkdir, Decision::Reject).await >= 1);
+        assert!(!dir.path().join("refused_dir").exists());
         manager.stop_all().await;
     }
 }

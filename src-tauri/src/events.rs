@@ -47,6 +47,17 @@ pub enum ToolStatus {
     Stopped,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decision {
+    Allow,
+    /// Allow, and stop asking for the same thing until the agent process ends.
+    AllowSession,
+    Reject,
+    /// Nobody decided: the agent withdrew the request or was stopped.
+    Cancelled,
+}
+
 /// Grows with the adapters; see docs/architecture.md §3 for the full schema.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
@@ -85,6 +96,22 @@ pub enum AntroEvent {
         call_id: String,
         status: ToolStatus,
         output: String,
+    },
+    #[serde(rename = "permission.request")]
+    PermissionRequest {
+        session_id: String,
+        request_id: String,
+        tool: String,
+        input: serde_json::Value,
+        description: String,
+        /// Exactly what "allow for session" would permit; `None` if not offered.
+        session_scope: Option<String>,
+    },
+    #[serde(rename = "permission.resolved")]
+    PermissionResolved {
+        session_id: String,
+        request_id: String,
+        decision: Decision,
     },
     #[serde(rename = "usage")]
     Usage {

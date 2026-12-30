@@ -82,7 +82,8 @@ usage               { session_id, tokens_in, tokens_out, cost? }
 Adapters translate native output into these events; the UI only ever sees `AntroEvent`.
 
 Implemented so far: `session.status`, `message.delta`, `message.complete`, `tool.start`,
-`tool.end` (status `ok | error | denied | stopped`), `usage`, and `log` (`session_id` is optional
+`tool.end` (status `ok | error | denied | stopped`), `permission.request`, `permission.resolved`
+(decision `allow | allow_session | reject | cancelled`), `usage`, and `log` (`session_id` is optional
 for app-level messages). The rest arrive with their phases.
 
 ## 4. Adapter layer
@@ -126,8 +127,14 @@ can't fork; hide "approve for session" if not supported).
 
 - **Native adapters** when ACP is absent or lags the CLI:
   - `ClaudeCodeAdapter`: `claude -p --input-format stream-json --output-format stream-json
-    --include-partial-messages --permission-prompts host --permission-prompt-tool mcp__antro__approval
-    --add-dir … [--resume …]`. Antro runs a tiny MCP stdio server exposing the approval tool.
+    --include-partial-messages --permission-mode default --permission-prompts host
+    --permission-prompt-tool stdio [--resume …]` (`--add-dir` in Phase 6). Approval requests arrive
+    as `control_request` lines on stdout and are answered on stdin. This wire format is not publicly
+    documented, so it is pinned by the minimum CLI version and recorded fixtures.
+    "Approve for session" applies only the CLI's suggested `allow` rules, rewritten to
+    `destination: session`; its broader suggestions (directory access, `acceptEdits` next to a
+    shell command) are dropped, and nothing is written to settings files. It lasts as long as the
+    agent process.
   - `CodexAdapter`: `codex exec --json` (+ `resume`/`fork`), sandbox + approval policy from config.
   - `OpenCodeAdapter`: ACP, or the server/SDK (`@opencode/sdk` / HTTP+SSE) for richer
     permission/worktree/PTY APIs.

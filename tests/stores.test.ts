@@ -1,10 +1,11 @@
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { folderName, relativeTime } from "@/lib/format";
+import { folderName, relativeTime, revealControls } from "@/lib/format";
 import { renderMarkdown } from "@/lib/markdown";
 import { useChatStore } from "@/stores/chat";
 import { useEventsStore } from "@/stores/events";
+import { usePermissionsStore } from "@/stores/permissions";
 import { useProjectsStore } from "@/stores/projects";
 import { useSessionsStore } from "@/stores/sessions";
 
@@ -110,5 +111,35 @@ describe("markdown", () => {
         );
         expect(html).not.toContain("<img");
         expect(html).not.toContain('href="javascript');
+    });
+});
+
+describe("permissions", () => {
+    beforeEach(() => setActivePinia(createPinia()));
+
+    it("tracks open requests until they are resolved", () => {
+        const events = useEventsStore();
+        const store = usePermissionsStore();
+        events.dispatch({
+            type: "permission.request",
+            session_id: "s1",
+            request_id: "r",
+            tool: "Bash",
+            input: { command: "ls" },
+            description: "",
+            session_scope: null,
+        });
+        expect(store.forSession("s1")).toHaveLength(1);
+        events.dispatch({
+            type: "permission.resolved",
+            session_id: "s1",
+            request_id: "r",
+            decision: "reject",
+        });
+        expect(store.pending).toEqual([]);
+    });
+
+    it("shows direction overrides instead of applying them", () => {
+        expect(revealControls("rm \u202etxt.exe")).toBe("rm \\u202etxt.exe");
     });
 });

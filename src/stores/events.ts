@@ -5,6 +5,7 @@ import { onAntroEvent } from "@/lib/ipc";
 import type { AntroEvent } from "@/types/events";
 
 import { useChatStore } from "./chat";
+import { usePermissionsStore } from "./permissions";
 import { useSessionsStore } from "./sessions";
 
 export const useEventsStore = defineStore("events", () => {
@@ -14,6 +15,7 @@ export const useEventsStore = defineStore("events", () => {
         if (event.type === "log") lastLog.value = event;
         useSessionsStore().apply(event);
         useChatStore().apply(event);
+        usePermissionsStore().apply(event);
     }
 
     let subscription: Promise<void> | null = null;

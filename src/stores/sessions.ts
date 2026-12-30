@@ -36,6 +36,8 @@ export const useSessionsStore = defineStore("sessions", () => {
         await ipc.sendMessage(id, text);
     }
 
+    const isBusy = (state: string) => state === "running" || state === "waiting_approval";
+
     async function remove(id: string) {
         await ipc.deleteSession(id);
         await load();
@@ -61,6 +63,7 @@ export const useSessionsStore = defineStore("sessions", () => {
         failures,
         running,
         waitingApproval,
+        isBusy,
         load,
         create,
         send,

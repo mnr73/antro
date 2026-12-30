@@ -84,16 +84,20 @@ it before Phase 4. Until Phase 3, anything that needs approval is denied by Clau
 
 **Work**
 - `PermissionBroker`; approval card UI (Approve / Approve for session / Reject / details).
-- Claude: `--permission-prompts host` + `--permission-prompt-tool` via a tiny Antro MCP stdio
-  server (or Agent SDK `canUseTool`).
+- Claude: `--permission-prompts host --permission-prompt-tool stdio`; requests and answers travel
+  as `control_request` / `control_response` lines (the Agent SDK `canUseTool` transport).
 - ACP: `session/request_permission` → UI → response.
 - Audit log of decisions; "approve for session" maps to native session-scoped allowances.
 
+Status (2026-12-30): implemented for Claude Code. Checked boxes are covered by tests against a fake
+CLI and by the live test `live_claude_approvals`; the approval card still deserves a hand check in
+the desktop window. ACP permissions arrive with the ACP client in Phase 4.
+
 **Exit gate**
-- [ ] A tool that needs approval pauses the agent and shows the card; Approve resumes it; Reject
+- [x] A tool that needs approval pauses the agent and shows the card; Approve resumes it; Reject
       is honored by the agent.
-- [ ] "Approve for session" suppresses re-prompting within that session only.
-- [ ] No code path bypasses permissions; decisions are persisted and auditable.
+- [x] "Approve for session" suppresses re-prompting within that session only.
+- [x] No code path bypasses permissions; decisions are persisted and auditable.
 
 ---
 

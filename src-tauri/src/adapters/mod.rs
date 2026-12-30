@@ -9,7 +9,7 @@ use std::{path::PathBuf, process::Command};
 
 use serde::Serialize;
 
-use crate::events::AntroEvent;
+use crate::events::{AntroEvent, Decision};
 
 /// What the UI may offer for this agent.
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -49,11 +49,15 @@ pub enum Output {
     TurnEnd {
         error: Option<String>,
     },
+    /// Something the protocol requires us to send straight back.
+    Reply(String),
 }
 
 /// Stateful decoder for one agent process.
 pub trait Translator: Send {
     fn line(&mut self, line: &str) -> Vec<Output>;
+    /// Encodes the user's answer. `None` if that request is no longer open.
+    fn answer(&mut self, request_id: &str, decision: Decision) -> Option<String>;
 }
 
 pub trait AgentAdapter: Send + Sync {

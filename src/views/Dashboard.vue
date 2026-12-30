@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { computed } from "vue";
 
+import ApprovalCard from "@/components/ApprovalCard.vue";
 import ProjectList from "@/components/ProjectList.vue";
 import SessionTable from "@/components/SessionTable.vue";
+import { usePermissionsStore } from "@/stores/permissions";
 import { useProjectsStore } from "@/stores/projects";
 import { useSessionsStore } from "@/stores/sessions";
 
 const projects = useProjectsStore();
+const permissions = usePermissionsStore();
 const sessions = useSessionsStore();
+
+const titleOf = (id: string) => sessions.sessions.find((s) => s.id === id)?.title;
 
 const stats = computed(() => [
     { label: "Projects", value: projects.projects.length },
@@ -44,6 +49,15 @@ const stats = computed(() => [
                 <SessionTable v-else />
             </section>
             <aside class="border-line overflow-y-auto border-l px-5 py-4">
+                <div v-if="permissions.pending.length" class="mb-5 flex flex-col gap-3">
+                    <h2 class="text-ink font-semibold">Needs you</h2>
+                    <ApprovalCard
+                        v-for="r in permissions.pending"
+                        :key="`${r.sessionId}:${r.requestId}`"
+                        :request="r"
+                        :context="titleOf(r.sessionId)"
+                    />
+                </div>
                 <h2 class="text-ink mb-2 font-semibold">Projects</h2>
                 <ProjectList />
             </aside>

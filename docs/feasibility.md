@@ -80,6 +80,10 @@ Adapter recordings (`src-tauri/tests/fixtures/claude/`, sanitized) with
 - A refused tool emits `system/permission_denied`, then an error `tool_result`.
 - After the process tree is killed mid-answer, `--resume <id>` keeps the same `session_id` and
   the conversation (live test `live_claude_stop_then_resume`).
+- With `--permission-prompts host --permission-prompt-tool stdio` each prompt is a
+  `control_request` (`can_use_tool`, with `permission_suggestions`); the CLI waits for a
+  `control_response`. Applying every suggestion also enables `acceptEdits`, after which `mkdir` and
+  `Write` ran unprompted; applying only the `addRules` entry covered just that command.
 - `claude auth status` prints JSON with `loggedIn`; Antro reads only that field.
 
 ### 2.2 OpenCode 2.7.0 — native ACP server works

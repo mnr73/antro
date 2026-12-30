@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 
+import PermissionLog from "@/components/PermissionLog.vue";
 import Button from "@/components/ui/Button.vue";
 import { errorMessage, ipc } from "@/lib/ipc";
 import { useEventsStore } from "@/stores/events";
@@ -32,6 +33,11 @@ async function sendTestEvent() {
             <p v-else-if="events.lastLog" class="text-ok mt-2 font-mono text-[12px]">
                 received · {{ events.lastLog.source }} · {{ events.lastLog.message }}
             </p>
+        </section>
+
+        <section class="border-line mt-5 border-t pt-4">
+            <h2 class="text-ink mb-2 font-semibold">Permission log</h2>
+            <PermissionLog />
         </section>
     </div>
 </template>

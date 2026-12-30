@@ -14,6 +14,8 @@ export type Role = "user" | "assistant";
 
 export type ToolStatus = "running" | "ok" | "error" | "denied" | "stopped";
 
+export type Decision = "allow" | "allow_session" | "reject" | "cancelled";
+
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
 export type AntroEvent =
@@ -46,6 +48,16 @@ export type AntroEvent =
           status: ToolStatus;
           output: string;
       }
+    | {
+          type: "permission.request";
+          session_id: string;
+          request_id: string;
+          tool: string;
+          input: unknown;
+          description: string;
+          session_scope: string | null;
+      }
+    | { type: "permission.resolved"; session_id: string; request_id: string; decision: Decision }
     | {
           type: "usage";
           session_id: string;

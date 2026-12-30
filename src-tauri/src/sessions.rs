@@ -142,6 +142,13 @@ pub async fn recover(db: &SqlitePool) -> Result<()> {
     )
     .execute(db)
     .await?;
+    sqlx::query(
+        "UPDATE permission_requests SET decision = 'cancelled', decided_at = ?1
+         WHERE decision IS NULL",
+    )
+    .bind(now_ms())
+    .execute(db)
+    .await?;
     sqlx::query("UPDATE tool_calls SET status = 'stopped' WHERE status = 'running'")
         .execute(db)
         .await?;

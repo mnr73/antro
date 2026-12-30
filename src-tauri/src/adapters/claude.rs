@@ -1,11 +1,16 @@
 //! Claude Code over `-p --input-format stream-json --output-format stream-json`.
 
-use std::{collections::HashSet, ffi::OsString, path::PathBuf, process::Command};
+use std::{
+    collections::{HashMap, HashSet},
+    ffi::OsString,
+    path::PathBuf,
+    process::Command,
+};
 
 use serde_json::{json, Value};
 
 use super::{AgentAdapter, Capabilities, Detection, LaunchConfig, Output, Translator};
-use crate::events::{AntroEvent, Role, ToolStatus};
+use crate::events::{AntroEvent, Decision, Role, ToolStatus};
 
 /// The version the fixtures were recorded with.
 pub const MIN_VERSION: [u32; 3] = [2, 1, 358];
@@ -95,8 +100,8 @@ impl AgentAdapter for ClaudeCodeAdapter {
             streaming: true,
             resume: true,
             model_selection: true,
-            permissions: false, // Phase 3
-            multi_dir: false,   // Phase 6
+            permissions: true,
+            multi_dir: false, // Phase 6
         }
     }
 
@@ -125,12 +130,17 @@ impl AgentAdapter for ClaudeCodeAdapter {
             "stream-json",
             "--verbose",
             "--include-partial-messages",
-            // Override any laxer default in user settings. With nobody to answer
-            // prompts yet, whatever needs approval is denied by the agent itself.
+            // Override any laxer default in user settings.
             "--permission-mode",
             "default",
+            // Prompts come to us as `control_request` lines, the Agent SDK's transport.
             "--permission-prompts",
-            "none",
+            "host",
+            "--permission-prompt-tool",
+            "stdio",
+            // Needs an answer form we do not have; the agent asks in chat instead.
+            "--disallowedTools",
+            "AskUserQuestion",
         ]);
         if let Some(model) = &config.model {
             command.arg(format!("--model={model}"));
@@ -167,6 +177,60 @@ struct ClaudeTranslator {
     unstreamed: u32,
     denied: HashSet<String>,
     produced_output: bool,
+    /// Open permission requests by request id.
+    pending: HashMap<String, Pending>,
+}
+
+struct Pending {
+    tool_use_id: String,
+    input: Value,
+    /// Updates that "allow for session" would apply.
+    session_updates: Vec<Value>,
+}
+
+/// Narrows the CLI's suggestions to what the card can state truthfully.
+///
+/// Its list also widens directory access and switches to `acceptEdits` alongside a
+/// single shell command, so it is never applied wholesale, and nothing is ever
+/// written to a settings file.
+fn session_option(suggestions: &Value) -> Option<(String, Vec<Value>)> {
+    let list = suggestions.as_array()?;
+    let mut scope = Vec::new();
+    let mut updates = Vec::new();
+    for item in list {
+        if item["type"] != "addRules" || item["behavior"] != "allow" {
+            continue;
+        }
+        for rule in item["rules"].as_array()? {
+            let tool = rule["toolName"].as_str()?;
+            scope.push(match rule["ruleContent"].as_str() {
+                Some(content) => format!("{tool}({content})"),
+                None => format!("every {tool} call"),
+            });
+        }
+        let mut update = item.clone();
+        update["destination"] = "session".into();
+        updates.push(update);
+    }
+    if !updates.is_empty() {
+        return Some((scope.join(", "), updates));
+    }
+    list.iter()
+        .any(|i| i["type"] == "setMode" && i["mode"] == "acceptEdits")
+        .then(|| {
+            let update =
+                json!({ "type": "setMode", "mode": "acceptEdits", "destination": "session" });
+            ("all file edits".to_owned(), vec![update])
+        })
+}
+
+fn control_response(request_id: &str, body: Value) -> String {
+    let mut response = body;
+    response["request_id"] = request_id.into();
+    format!(
+        "{}\n",
+        json!({ "type": "control_response", "response": response })
+    )
 }
 
 fn text_of(content: &Value) -> String {
@@ -266,6 +330,40 @@ impl ClaudeTranslator {
         }
     }
 
+    fn control_request(&mut self, event: &Value, out: &mut Vec<Output>) {
+        let Some(request_id) = event["request_id"].as_str() else {
+            return;
+        };
+        let request = &event["request"];
+        if request["subtype"] != "can_use_tool" {
+            // Answer anyway so the agent is not left waiting.
+            let body = json!({ "subtype": "error", "error": "not supported by Antro" });
+            out.push(Output::Reply(control_response(request_id, body)));
+            return;
+        }
+        let (session_scope, session_updates) =
+            match session_option(&request["permission_suggestions"]) {
+                Some((scope, updates)) => (Some(scope), updates),
+                None => (None, Vec::new()),
+            };
+        self.pending.insert(
+            request_id.into(),
+            Pending {
+                tool_use_id: request["tool_use_id"].as_str().unwrap_or_default().into(),
+                input: request["input"].clone(),
+                session_updates,
+            },
+        );
+        out.push(Output::Event(AntroEvent::PermissionRequest {
+            session_id: self.session_id.clone(),
+            request_id: request_id.into(),
+            tool: request["tool_name"].as_str().unwrap_or_default().into(),
+            input: request["input"].clone(),
+            description: request["description"].as_str().unwrap_or_default().into(),
+            session_scope,
+        }));
+    }
+
     fn result(&mut self, event: &Value, out: &mut Vec<Output>) {
         let usage = &event["usage"];
         let count = |key: &str| usage[key].as_u64().unwrap_or(0);
@@ -305,6 +403,24 @@ impl Translator for ClaudeTranslator {
                 out.push(Output::NativeSession(id.into()));
             }
         }
+        match event["type"].as_str() {
+            Some("control_request") => {
+                self.control_request(&event, &mut out);
+                return out;
+            }
+            Some("control_cancel_request") => {
+                let id = event["request_id"].as_str().unwrap_or_default();
+                if self.pending.remove(id).is_some() {
+                    out.push(Output::Event(AntroEvent::PermissionResolved {
+                        session_id: self.session_id.clone(),
+                        request_id: id.into(),
+                        decision: Decision::Cancelled,
+                    }));
+                }
+                return out;
+            }
+            _ => {}
+        }
         // Subagent chatter is summarised by the parent's tool result.
         if event["parent_tool_use_id"].is_string() {
             return out;
@@ -322,6 +438,26 @@ impl Translator for ClaudeTranslator {
             _ => {}
         }
         out
+    }
+
+    fn answer(&mut self, request_id: &str, decision: Decision) -> Option<String> {
+        let pending = self.pending.remove(request_id)?;
+        let answer = match decision {
+            Decision::Allow => json!({ "behavior": "allow", "updatedInput": pending.input }),
+            Decision::AllowSession => {
+                let mut body = json!({ "behavior": "allow", "updatedInput": pending.input });
+                if !pending.session_updates.is_empty() {
+                    body["updatedPermissions"] = pending.session_updates.into();
+                }
+                body
+            }
+            Decision::Reject | Decision::Cancelled => {
+                self.denied.insert(pending.tool_use_id);
+                json!({ "behavior": "deny", "message": "The user rejected this request." })
+            }
+        };
+        let body = json!({ "subtype": "success", "response": answer });
+        Some(control_response(request_id, body))
     }
 }
 
@@ -439,6 +575,68 @@ mod tests {
         assert!(args
             .windows(2)
             .any(|w| w == ["--permission-mode", "default"]));
+    }
+
+    const PERMISSIONS: &str = include_str!("../../tests/fixtures/claude/permissions.jsonl");
+
+    fn request_ids(outputs: &[Output]) -> Vec<(String, Option<String>)> {
+        outputs
+            .iter()
+            .filter_map(|o| match o {
+                Output::Event(AntroEvent::PermissionRequest {
+                    request_id,
+                    session_scope,
+                    ..
+                }) => Some((request_id.clone(), session_scope.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn answer_of(translator: &mut dyn Translator, id: &str, decision: Decision) -> Value {
+        let line = translator.answer(id, decision).unwrap();
+        serde_json::from_str::<Value>(&line).unwrap()["response"]["response"].clone()
+    }
+
+    #[test]
+    fn recorded_permission_requests_offer_only_narrow_session_grants() {
+        let mut translator = ClaudeCodeAdapter::default().translator("s");
+        let outputs: Vec<_> = PERMISSIONS
+            .lines()
+            .flat_map(|l| translator.line(l))
+            .collect();
+        let requests = request_ids(&outputs);
+        let scopes: Vec<_> = requests.iter().map(|(_, s)| s.as_deref()).collect();
+        assert_eq!(
+            scopes,
+            [
+                Some("Bash(touch one.txt)"),
+                Some("Bash(mkdir denied_dir)"),
+                Some("all file edits")
+            ]
+        );
+
+        let shell = answer_of(translator.as_mut(), &requests[0].0, Decision::AllowSession);
+        assert_eq!(shell["behavior"], "allow");
+        assert_eq!(shell["updatedInput"]["command"], "touch one.txt");
+        let updates = shell["updatedPermissions"].as_array().unwrap();
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0]["type"], "addRules");
+        assert_eq!(updates[0]["destination"], "session");
+
+        let rejected = answer_of(translator.as_mut(), &requests[1].0, Decision::Reject);
+        assert_eq!(rejected["behavior"], "deny");
+        let once = answer_of(translator.as_mut(), &requests[2].0, Decision::Allow);
+        assert!(once.get("updatedPermissions").is_none());
+        assert!(translator.answer(&requests[2].0, Decision::Allow).is_none());
+    }
+
+    #[test]
+    fn unknown_control_requests_are_answered() {
+        let mut translator = ClaudeCodeAdapter::default().translator("s");
+        let out = translator
+            .line(r#"{"type":"control_request","request_id":"r","request":{"subtype":"other"}}"#);
+        assert!(matches!(&out[..], [Output::Reply(line)] if line.contains("error")));
     }
 
     #[test]
