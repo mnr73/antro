@@ -1,0 +1,106 @@
+//! `AntroEvent`: the single contract between the core and the UI.
+//! Mirrored by hand in `src/types/events.ts`; the tests here pin the wire format.
+
+use serde::{Deserialize, Serialize};
+use tokio::sync::broadcast;
+
+pub const UI_CHANNEL: &str = "antro://event";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionState {
+    Initializing,
+    Idle,
+    Running,
+    WaitingInput,
+    WaitingApproval,
+    Completed,
+    Failed,
+    Stopped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LogLevel {
+    Debug,
+    Info,
+    Warn,
+    Error,
+}
+
+/// Grows with the adapters; see docs/architecture.md §3 for the full schema.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type")]
+pub enum AntroEvent {
+    #[serde(rename = "session.status")]
+    SessionStatus {
+        session_id: String,
+        state: SessionState,
+        agent: String,
+        model: Option<String>,
+    },
+    #[serde(rename = "log")]
+    Log {
+        /// `None` for application-level messages.
+        session_id: Option<String>,
+        level: LogLevel,
+        source: String,
+        message: String,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct EventBus {
+    tx: broadcast::Sender<AntroEvent>,
+}
+
+impl EventBus {
+    pub fn new() -> Self {
+        Self {
+            tx: broadcast::channel(1024).0,
+        }
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<AntroEvent> {
+        self.tx.subscribe()
+    }
+
+    pub fn publish(&self, event: AntroEvent) {
+        // An error only means nobody is listening.
+        let _ = self.tx.send(event);
+    }
+}
+
+impl Default for EventBus {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn publishes_to_subscribers_with_stable_wire_format() {
+        let bus = EventBus::new();
+        let mut rx = bus.subscribe();
+        bus.publish(AntroEvent::SessionStatus {
+            session_id: "s1".into(),
+            state: SessionState::WaitingApproval,
+            agent: "claude".into(),
+            model: None,
+        });
+        let json = serde_json::to_value(rx.recv().await.unwrap()).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "type": "session.status",
+                "session_id": "s1",
+                "state": "waiting_approval",
+                "agent": "claude",
+                "model": null,
+            })
+        );
+    }
+}

@@ -48,8 +48,9 @@ SSH for remote machines (later phase).
 
 ## Status
 
-**Phase 0 — feasibility & foundations.** No app code yet. This repo currently holds the
-research, the product spec, the architecture, the design system and the phased plan.
+**Phase 1 — app shell & core skeleton, awaiting its exit gate.** Orbit shell, Rust core
+(SQLite, event bus, settings, OS keyring) and project management are in place; agents are not
+wired up yet.
 
 - Feasibility (incl. live probes of Claude Code 2.1.358 and OpenCode 2.7.0 on this machine):
   [`docs/feasibility.md`](docs/feasibility.md)
@@ -60,11 +61,13 @@ research, the product spec, the architecture, the design system and the phased p
 - Decisions: [`docs/adr/`](docs/adr/)
 - Probe scripts: [`scripts/probe/`](scripts/probe/)
 
-## Quick start (once Phase 1 lands)
+## Quick start
 
 ```bash
 pnpm install
-pnpm tauri dev      # Linux: needs webkit2gtk-4.1, Rust toolchain
+pnpm tauri dev      # Linux: needs webkit2gtk-4.1, libdbus-1-dev, Rust 1.94+
+pnpm typecheck && pnpm lint && pnpm test
+cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
 ## Working on this repo

@@ -1,0 +1,60 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/vazirmatn";
+
+/* Orbit tokens — docs/design/design-system.md */
+@theme {
+    --color-bg: #0a0c11;
+    --color-panel: #11141b;
+    --color-panel-2: #171b24;
+    --color-code: #0a0d12;
+    --color-line: rgb(255 255 255 / 0.07);
+    --color-line-2: rgb(255 255 255 / 0.13);
+    --color-ink: #eef1f7;
+    --color-body: #d5dbe6;
+    --color-mut: #8b94a7;
+    --color-faint: #5d6679;
+    --color-rail: #66718a;
+    --color-claude: #8b9cff;
+    --color-open: #3ecf9a;
+    --color-codex: #e6c069;
+    --color-gemini: #46bfe6;
+    --color-custom: #f08bb4;
+    --color-ok: #3ecf9a;
+    --color-warn: #ff6b5b;
+    --color-ring: #8b9cff;
+
+    --font-sans: "Geist Variable", system-ui, sans-serif;
+    --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+    --font-chat-rtl: "Vazirmatn Variable", sans-serif;
+
+    --radius-panel: 22px;
+    --radius-card: 12px;
+    --radius-control: 9px;
+}
+
+@layer base {
+    html,
+    body,
+    #app {
+        height: 100%;
+    }
+    body {
+        @apply bg-bg text-body overflow-hidden font-sans text-[13px] antialiased;
+    }
+    button {
+        cursor: pointer;
+    }
+    :focus-visible {
+        outline: 2px solid var(--color-ring);
+        outline-offset: 2px;
+    }
+    dialog {
+        margin: auto;
+        color: inherit;
+    }
+    dialog::backdrop {
+        background: rgb(5 6 9 / 0.65);
+    }
+}

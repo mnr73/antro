@@ -41,6 +41,10 @@ the design and the plan.
 - Projects: create/open/list/edit/delete; repo detection; Dashboard wired to real data.
 - IPC contract + `AntroEvent` types shared between Rust and TS (codegen or hand-mirrored).
 
+Status (2026-12-30): the Work items are implemented and core tests pass. The app launches under
+`pnpm tauri dev` and migrates a fresh database. Boxes stay open until checked by hand in the desktop
+window: Orbit match, project create + restart, and **Settings → Send test event**.
+
 **Exit gate**
 - [ ] `pnpm tauri dev` runs on Linux; shell matches Orbit.
 - [ ] Create a project pointing at a real repo; it persists across restarts (SQLite).

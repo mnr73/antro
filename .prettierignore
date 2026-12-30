@@ -1,0 +1,7 @@
+dist
+pnpm-lock.yaml
+docs
+*.md
+scripts/probe
+src-tauri/target
+src-tauri/gen
