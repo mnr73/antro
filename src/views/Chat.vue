@@ -3,6 +3,7 @@ import { useDocumentVisibility, useIntervalFn } from "@vueuse/core";
 import { computed, nextTick, reactive, ref, useTemplateRef, watch } from "vue";
 
 import ApprovalCard from "@/components/ApprovalCard.vue";
+import ChatMinimap from "@/components/ChatMinimap.vue";
 import ModelPicker from "@/components/ModelPicker.vue";
 import StatusPill from "@/components/StatusPill.vue";
 import ToolCard from "@/components/ToolCard.vue";
@@ -91,12 +92,45 @@ function complete(name: string) {
 /** Follow the stream only while the reader is at the bottom. */
 let pinned = true;
 
+/** Rendering a long conversation is slow, so only a tail of it is on screen. */
+const PAGE = 60;
+/** First rendered entry; `null` follows the end. */
+const from = ref<number | null>(null);
+const start = computed(() => from.value ?? Math.max(0, entries.value.length - PAGE));
+const visible = computed(() => entries.value.slice(start.value));
+const questions = computed(() =>
+    entries.value.flatMap((e, index) =>
+        e.kind === "message" && e.role === "user" ? [{ index, text: e.content }] : [],
+    ),
+);
+
+async function showEarlier() {
+    const el = scroller.value;
+    if (!el || start.value === 0) return;
+    const fromBottom = el.scrollHeight - el.scrollTop;
+    from.value = Math.max(0, start.value - PAGE);
+    await nextTick();
+    // Keep the reader where they were.
+    el.scrollTop = el.scrollHeight - fromBottom;
+}
+
+async function jump(index: number) {
+    pinned = false;
+    from.value = Math.min(start.value, Math.max(0, index - 2));
+    await nextTick();
+    const el = scroller.value;
+    const target = el?.querySelector(`[data-index="${index}"]`);
+    if (!el || !target) return;
+    el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - 12;
+}
+
 watch(
     () => ui.activeSessionId,
     async (id) => {
         error.value = null;
         confirmingDelete.value = false;
         pinned = true;
+        from.value = null;
         if (!id) return;
         try {
             await chat.load(id);
@@ -114,12 +148,16 @@ watch(
         await nextTick();
         scroller.value?.scrollTo({ top: scroller.value.scrollHeight });
     },
-    { deep: true },
+    // Immediate: a transcript already in memory does not change when reopened.
+    { deep: true, immediate: true },
 );
 
 function onScroll() {
     const el = scroller.value!;
     pinned = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+    // Stop the window sliding under someone who is reading further up.
+    if (!pinned) from.value ??= start.value;
+    if (el.scrollTop < 80) void showEarlier();
 }
 
 async function attempt(action: () => Promise<unknown>) {
@@ -137,6 +175,7 @@ async function send() {
     if (!id || !text.trim() || busy.value) return;
     chat.drafts[id] = "";
     pinned = true;
+    from.value = null;
     await attempt(async () => {
         try {
             await sessions.send(id, text);
@@ -200,15 +239,6 @@ const remove = () =>
                 </div>
             </div>
             <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
-                <ModelPicker
-                    compact
-                    :agent="session.agent"
-                    :disabled="busy"
-                    :model="session.model ?? ''"
-                    :effort="session.effort ?? ''"
-                    @update:model="(value) => (pending.model = value)"
-                    @update:effort="(value) => (pending.effort = value)"
-                />
                 <UsageBadges :agent="session.agent" :busy="busy" />
                 <StatusPill :state="session.state" />
             </div>
@@ -221,36 +251,54 @@ const remove = () =>
             </Button>
         </header>
 
-        <div ref="scroller" class="min-h-0 flex-1 overflow-y-auto" @scroll="onScroll">
-            <div class="mx-auto flex max-w-[780px] flex-col gap-3 px-6 py-5">
-                <p v-if="entries.length === 0" class="text-faint">
-                    Send a message to start. The agent asks before actions that need approval.
-                </p>
-                <template v-for="entry in entries" :key="`${entry.kind}:${entry.id}`">
-                    <ToolCard v-if="entry.kind === 'tool'" :tool="entry" />
-                    <div
-                        v-else-if="entry.role === 'user'"
-                        class="bg-panel-2 rounded-card prose-chat text-ink max-w-[85%] self-end px-3.5 py-2 whitespace-pre-wrap"
-                        :dir="textDirection(entry.content)"
+        <div class="relative min-h-0 flex-1">
+            <div ref="scroller" class="h-full overflow-y-auto" @scroll="onScroll">
+                <div
+                    class="mx-auto flex max-w-[780px] flex-col gap-3 px-6 py-5"
+                    :class="questions.length > 1 && 'pr-11'"
+                >
+                    <Button v-if="start > 0" variant="ghost" size="sm" @click="showEarlier">
+                        Show earlier messages
+                    </Button>
+                    <p v-if="entries.length === 0" class="text-faint">
+                        Send a message to start. The agent asks before actions that need approval.
+                    </p>
+                    <template v-for="(entry, offset) in visible" :key="`${entry.kind}:${entry.id}`">
+                        <ToolCard v-if="entry.kind === 'tool'" :tool="entry" />
+                        <div
+                            v-else-if="entry.role === 'user'"
+                            :data-index="start + offset"
+                            class="bg-panel-2 rounded-card prose-chat text-ink max-w-[85%] self-end px-3.5 py-2 whitespace-pre-wrap"
+                            :dir="textDirection(entry.content)"
+                        >
+                            {{ entry.content }}
+                        </div>
+                        <div
+                            v-else
+                            class="prose-chat"
+                            @click="onLink"
+                            v-html="renderMarkdown(entry.content)"
+                        />
+                    </template>
+                    <ApprovalCard v-for="r in requests" :key="r.requestId" :request="r" />
+                    <p
+                        v-if="session.state === 'running'"
+                        class="text-faint animate-pulse text-[12px]"
                     >
-                        {{ entry.content }}
-                    </div>
-                    <div
-                        v-else
-                        class="prose-chat"
-                        @click="onLink"
-                        v-html="renderMarkdown(entry.content)"
-                    />
-                </template>
-                <ApprovalCard v-for="r in requests" :key="r.requestId" :request="r" />
-                <p v-if="session.state === 'running'" class="text-faint animate-pulse text-[12px]">
-                    Working…
-                </p>
-                <p v-if="sessions.failures[session.id]" role="alert" class="text-warn" dir="auto">
-                    {{ sessions.failures[session.id] }}
-                </p>
-                <p v-if="error" role="alert" class="text-warn">{{ error }}</p>
+                        Working…
+                    </p>
+                    <p
+                        v-if="sessions.failures[session.id]"
+                        role="alert"
+                        class="text-warn"
+                        dir="auto"
+                    >
+                        {{ sessions.failures[session.id] }}
+                    </p>
+                    <p v-if="error" role="alert" class="text-warn">{{ error }}</p>
+                </div>
             </div>
+            <ChatMinimap v-if="questions.length > 1" :questions="questions" @jump="jump" />
         </div>
 
         <form class="border-line border-t px-6 py-3" @submit.prevent="send">
@@ -276,7 +324,7 @@ const remove = () =>
                 </li>
             </ul>
             <div
-                class="bg-panel-2 border-line rounded-card focus-within:border-ring mx-auto flex max-w-[732px] gap-2 border p-2"
+                class="bg-panel-2 border-line rounded-card focus-within:border-ring mx-auto max-w-[732px] border p-2 flex flex-col gap-1"
             >
                 <textarea
                     v-model="draft"
@@ -288,12 +336,23 @@ const remove = () =>
                             ? 'Send a message to resume…'
                             : 'Message the agent, or / for commands…'
                     "
-                    class="prose-chat text-ink min-w-0 flex-1 resize-none bg-transparent px-2 py-1 outline-none"
+                    class="prose-chat text-ink w-full resize-none bg-transparent px-2 py-1 outline-none"
                     @keydown="onKeydown"
                 />
-                <Button type="submit" size="sm" class="self-end" :disabled="busy || !draft.trim()">
-                    {{ resumable ? "Resume" : "Send" }}
-                </Button>
+                <div class="flex flex-wrap items-center justify-end gap-2">
+                    <ModelPicker
+                        compact
+                        :agent="session.agent"
+                        :disabled="busy"
+                        :model="session.model ?? ''"
+                        :effort="session.effort ?? ''"
+                        @update:model="(value) => (pending.model = value)"
+                        @update:effort="(value) => (pending.effort = value)"
+                    />
+                    <Button type="submit" size="sm" :disabled="busy || !draft.trim()">
+                        {{ resumable ? "Resume" : "Send" }}
+                    </Button>
+                </div>
             </div>
         </form>
     </div>

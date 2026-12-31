@@ -163,6 +163,12 @@ The window and the core are separate processes (ADR 0006). The window has one co
 Both are stored per session. Changing them ends the idle agent process; the next turn resumes the
 same conversation with `--model` / `--effort`. The choices come from the account report.
 
+### Sounds
+
+The window picks a sound from the event stream (finished, approval, question, failure). There is
+no question event, so a turn ending in a question mark counts as one. Custom files stay in the
+window's local storage. A closed window makes no sound.
+
 ### Terminal sessions
 
 An adapter may list conversations started in the agent's own terminal and read their history.

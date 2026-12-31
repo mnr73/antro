@@ -1,0 +1,119 @@
+/**
+ * Notification sounds. Built-in ones are synthesised, custom ones are kept in this window's
+ * storage. Web Audio is used so the content security policy needs no media exception.
+ */
+import type { AntroEvent } from "@/types/events";
+
+export const SOUNDS = {
+    done: { label: "Task finished", notes: [523, 784] },
+    approval: { label: "Approval needed", notes: [880, 660, 880] },
+    question: { label: "The agent asks a question", notes: [587, 740, 988] },
+    error: { label: "Something failed", notes: [330, 220] },
+} as const;
+
+export type SoundKind = keyof typeof SOUNDS;
+
+export interface CustomSound {
+    name: string;
+    data: string;
+}
+
+/** Larger files would not fit the window's storage. */
+export const MAX_SOUND_BYTES = 700_000;
+
+const key = (kind: SoundKind) => `antro.sound.${kind}`;
+const MUTED = "antro.sound.muted";
+
+export const isMuted = () => localStorage.getItem(MUTED) === "1";
+export const setMuted = (muted: boolean) => localStorage.setItem(MUTED, muted ? "1" : "0");
+
+export function customSound(kind: SoundKind): CustomSound | null {
+    const saved = localStorage.getItem(key(kind));
+    return saved ? (JSON.parse(saved) as CustomSound) : null;
+}
+
+export function resetSound(kind: SoundKind) {
+    localStorage.removeItem(key(kind));
+}
+
+let context: AudioContext | null = null;
+
+/** Browsers keep audio suspended until the person has interacted with the page. */
+export function audio(): AudioContext {
+    context ??= new AudioContext();
+    if (context.state === "suspended") void context.resume();
+    return context;
+}
+
+const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)).buffer;
+
+/** Rejects, saving nothing, if the file is too large or cannot be decoded. */
+export async function saveSound(kind: SoundKind, file: File) {
+    if (file.size > MAX_SOUND_BYTES) throw new Error("Choose a sound file under 700 KB.");
+    const raw = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (const byte of raw) binary += String.fromCharCode(byte);
+    const data = btoa(binary);
+    await audio()
+        .decodeAudioData(bytes(data))
+        .catch(() => {
+            throw new Error("This file could not be played. Try a WAV, MP3 or OGG file.");
+        });
+    localStorage.setItem(key(kind), JSON.stringify({ name: file.name, data }));
+}
+
+async function sound(kind: SoundKind, force: boolean) {
+    if (!force && isMuted()) return;
+    const out = audio();
+    const custom = customSound(kind);
+    if (custom) {
+        const source = out.createBufferSource();
+        source.buffer = await out.decodeAudioData(bytes(custom.data));
+        source.connect(out.destination);
+        source.start();
+        return;
+    }
+    SOUNDS[kind].notes.forEach((frequency, i) => {
+        const oscillator = out.createOscillator();
+        const gain = out.createGain();
+        const start = out.currentTime + i * 0.14;
+        oscillator.frequency.value = frequency;
+        gain.gain.setValueAtTime(0.18, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.13);
+        oscillator.connect(gain).connect(out.destination);
+        oscillator.start(start);
+        oscillator.stop(start + 0.13);
+    });
+}
+
+/** `force` is for the test button. A sound that cannot play must never break the app. */
+export function play(kind: SoundKind, { force = false } = {}) {
+    sound(kind, force).catch((err) => console.warn("could not play a sound", err));
+}
+
+/**
+ * Turns the event stream into moments worth a sound. There is no explicit "question" event,
+ * so a turn whose last message ends with a question mark counts as one.
+ */
+export function soundPicker() {
+    const busy = new Set<string>();
+    const asking = new Set<string>();
+    return (event: AntroEvent): SoundKind | null => {
+        if (event.type === "permission.request") return "approval";
+        if (event.type === "message.complete" && event.role === "assistant") {
+            if (/[?؟][\s*_"'”»)]*$/.test(event.content)) asking.add(event.session_id);
+            else asking.delete(event.session_id);
+        }
+        if (event.type !== "session.status") return null;
+        const id = event.session_id;
+        if (event.state === "running" || event.state === "waiting_approval") {
+            if (!busy.has(id)) asking.delete(id);
+            busy.add(id);
+            return null;
+        }
+        const wasBusy = busy.delete(id);
+        if (event.state === "failed") return "error";
+        if (event.state !== "idle" || !wasBusy) return null;
+        return asking.delete(id) ? "question" : "done";
+    };
+}

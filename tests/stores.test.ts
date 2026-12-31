@@ -5,6 +5,7 @@ import { usageBadges } from "@/lib/badges";
 import { textDirection } from "@/lib/direction";
 import { folderName, relativeTime, revealControls, timeUntil } from "@/lib/format";
 import { renderMarkdown } from "@/lib/markdown";
+import { soundPicker } from "@/lib/sounds";
 import { useChatStore } from "@/stores/chat";
 import { useEventsStore } from "@/stores/events";
 import { usePermissionsStore } from "@/stores/permissions";
@@ -164,6 +165,33 @@ describe("usage badges", () => {
         };
         expect(usageBadges(report).map((b) => b.text)).toEqual(["Week: 98%"]);
         expect(usageBadges({ ...report, bonuses: ["promo credits"] })[0].tone).toBe("bonus");
+    });
+});
+
+describe("sounds", () => {
+    it("tells finished, question, approval and failure apart", () => {
+        const pick = soundPicker();
+        const status = (state: "running" | "idle" | "failed" | "stopped") =>
+            pick({ type: "session.status", session_id: "s", state, agent: "claude", model: null });
+        const say = (content: string) =>
+            pick({
+                type: "message.complete",
+                session_id: "s",
+                message_id: "m",
+                role: "assistant",
+                content,
+            });
+        status("running");
+        say("Done.");
+        expect(status("idle")).toBe("done");
+        status("running");
+        say("کامیت کنم؟");
+        expect(status("idle")).toBe("question");
+        status("running");
+        expect(status("failed")).toBe("error");
+        status("running");
+        expect(status("stopped")).toBeNull();
+        expect(status("idle")).toBeNull();
     });
 });
 

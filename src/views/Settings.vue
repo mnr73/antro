@@ -2,6 +2,7 @@
 import { ref } from "vue";
 
 import PermissionLog from "@/components/PermissionLog.vue";
+import SoundSettings from "@/components/SoundSettings.vue";
 import Button from "@/components/ui/Button.vue";
 import { errorMessage, ipc } from "@/lib/ipc";
 import { useEventsStore } from "@/stores/events";
@@ -50,6 +51,8 @@ async function sendTestEvent() {
                 received · {{ events.lastLog.source }} · {{ events.lastLog.message }}
             </p>
         </section>
+
+        <SoundSettings />
 
         <section class="border-line mt-5 border-t pt-4">
             <h2 class="text-ink font-semibold">Background core</h2>
