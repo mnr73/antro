@@ -18,6 +18,7 @@ pub struct Session {
     pub title: String,
     pub agent: String,
     pub model: Option<String>,
+    pub effort: Option<String>,
     pub native_session_id: Option<String>,
     pub state: String,
     pub cwd: String,
@@ -32,10 +33,12 @@ pub struct NewSession {
     pub agent: String,
     pub title: String,
     pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
 }
 
 const SELECT: &str = "SELECT s.id, s.project_id, p.name AS project_name, s.title, s.agent,
-        s.model, s.native_session_id, s.state, s.cwd, s.created_at, s.last_activity_at
+        s.model, s.effort, s.native_session_id, s.state, s.cwd, s.created_at, s.last_activity_at
     FROM sessions s JOIN projects p ON p.id = s.project_id";
 
 pub async fn list(db: &SqlitePool) -> Result<Vec<Session>> {
@@ -64,15 +67,13 @@ pub async fn create(db: &SqlitePool, new: NewSession) -> Result<Session> {
         "" => "New session".to_owned(),
         t => t.to_owned(),
     };
-    let model = new
-        .model
-        .map(|m| m.trim().to_owned())
-        .filter(|m| !m.is_empty());
+    let model = choice(new.model);
+    let effort = choice(new.effort);
     let id = uuid::Uuid::new_v4().to_string();
     let mut tx = db.begin().await?;
     sqlx::query(
-        "INSERT INTO sessions (id, project_id, title, agent, model, cwd, created_at, last_activity_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+        "INSERT INTO sessions (id, project_id, title, agent, model, cwd, created_at, last_activity_at, effort)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8)",
     )
     .bind(id.clone())
     .bind(new.project_id)
@@ -81,6 +82,7 @@ pub async fn create(db: &SqlitePool, new: NewSession) -> Result<Session> {
     .bind(model)
     .bind(cwd.clone())
     .bind(now_ms())
+    .bind(effort)
     .execute(&mut *tx)
     .await?;
     sqlx::query(
@@ -133,6 +135,26 @@ pub async fn native_ids(db: &SqlitePool) -> Result<std::collections::HashSet<Str
     .fetch_all(db)
     .await?;
     Ok(ids.into_iter().collect())
+}
+
+/// Blank means "let the agent decide".
+pub fn choice(value: Option<String>) -> Option<String> {
+    value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty())
+}
+
+pub async fn configure(
+    db: &SqlitePool,
+    id: &str,
+    model: Option<String>,
+    effort: Option<String>,
+) -> Result<()> {
+    sqlx::query("UPDATE sessions SET model = ?2, effort = ?3 WHERE id = ?1")
+        .bind(id.to_owned())
+        .bind(choice(model))
+        .bind(choice(effort))
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 pub async fn link(db: &SqlitePool, id: &str, native: &str, cwd: &str) -> Result<()> {

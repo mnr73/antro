@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useTemplateRef, watch } from "vue";
 
+import ModelPicker from "@/components/ModelPicker.vue";
 import Button from "@/components/ui/Button.vue";
 import { errorMessage } from "@/lib/ipc";
 import { useAgentsStore } from "@/stores/agents";
@@ -14,7 +15,7 @@ const agents = useAgentsStore();
 const sessions = useSessionsStore();
 const dialog = useTemplateRef("dialog");
 
-const form = reactive({ projectId: "", agent: "", title: "", model: "" });
+const form = reactive({ projectId: "", agent: "", title: "", model: "", effort: "" });
 const error = ref<string | null>(null);
 const busy = ref(false);
 
@@ -26,7 +27,8 @@ watch(
     async (projectId) => {
         if (projectId === null) return dialog.value?.close();
         const project = projects.projects.find((p) => p.id === projectId) ?? projects.projects[0];
-        Object.assign(form, { projectId: project?.id ?? "", agent: "", title: "", model: "" });
+        Object.assign(form, { projectId: project?.id ?? "", agent: "", title: "" });
+        Object.assign(form, { model: "", effort: "" });
         error.value = null;
         dialog.value?.showModal();
         await agents.load();
@@ -45,6 +47,7 @@ async function submit() {
             agent: form.agent,
             title: form.title,
             model: form.model || null,
+            effort: form.effort || null,
         });
         ui.newSessionFor = null;
         ui.openSession(session.id);
@@ -97,10 +100,12 @@ const field =
                 Title
                 <input v-model="form.title" dir="auto" placeholder="New session" :class="field" />
             </label>
-            <label v-if="agent?.capabilities.modelSelection" class="text-mut flex flex-col gap-1.5">
-                Model
-                <input v-model="form.model" placeholder="Agent default" :class="field" />
-            </label>
+            <ModelPicker
+                v-if="form.agent"
+                v-model:model="form.model"
+                v-model:effort="form.effort"
+                :agent="form.agent"
+            />
             <p class="text-faint text-[12px]">
                 The agent loads this folder's own settings and hooks. Only use folders you trust.
             </p>

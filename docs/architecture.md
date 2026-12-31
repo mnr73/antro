@@ -158,6 +158,11 @@ Token totals in `usage_records` are Antro's own count from `usage` events.
 The window and the core are separate processes (ADR 0006). The window has one command,
 `core_call(method, params)`, and relays the core's events.
 
+### Model and effort
+
+Both are stored per session. Changing them ends the idle agent process; the next turn resumes the
+same conversation with `--model` / `--effort`. The choices come from the account report.
+
 ### Terminal sessions
 
 An adapter may list conversations started in the agent's own terminal and read their history.

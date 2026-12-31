@@ -103,6 +103,11 @@ impl Core {
                 let native: String = arg(params, "nativeId")?;
                 json(self.sessions.import(&agent, &native).await?)
             }
+            "configure_session" => {
+                let model: Option<String> = arg(params, "model")?;
+                let effort: Option<String> = arg(params, "effort")?;
+                json(self.sessions.configure(&session()?, model, effort).await?)
+            }
             "send_message" => {
                 let text: String = arg(params, "text")?;
                 json(self.sessions.send(&session()?, &text).await?)

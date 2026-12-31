@@ -173,6 +173,9 @@ impl AgentAdapter for ClaudeCodeAdapter {
         if let Some(model) = &config.model {
             command.arg(format!("--model={model}"));
         }
+        if let Some(effort) = &config.effort {
+            command.arg(format!("--effort={effort}"));
+        }
         if let Some(id) = &config.resume {
             command.arg(format!("--resume={id}"));
         }
@@ -600,6 +603,7 @@ mod tests {
         let command = ClaudeCodeAdapter::default().command(&LaunchConfig {
             cwd: "/".into(),
             model: Some("--dangerously-skip-permissions".into()),
+            effort: None,
             resume: None,
         });
         let args: Vec<_> = command.get_args().map(|a| a.to_string_lossy()).collect();

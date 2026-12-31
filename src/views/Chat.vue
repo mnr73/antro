@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { useDocumentVisibility, useIntervalFn } from "@vueuse/core";
-import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
+import { computed, nextTick, reactive, ref, useTemplateRef, watch } from "vue";
 
 import ApprovalCard from "@/components/ApprovalCard.vue";
+import ModelPicker from "@/components/ModelPicker.vue";
 import StatusPill from "@/components/StatusPill.vue";
 import ToolCard from "@/components/ToolCard.vue";
 import UsageBadges from "@/components/UsageBadges.vue";
@@ -68,6 +69,21 @@ useIntervalFn(() => {
     if (!current?.nativeSessionId || busy.value || visibility.value !== "visible") return;
     chat.load(current.id).catch(() => {}); // The next user action reports a lost core.
 }, 3000);
+
+/** Both selects can change in one tick, so they are saved together. */
+const pending = reactive<{ model?: string; effort?: string }>({});
+watch(pending, async () => {
+    const current = session.value;
+    if (!current || (pending.model === undefined && pending.effort === undefined)) return;
+    const model = pending.model ?? current.model ?? "";
+    const effort = pending.effort ?? current.effort ?? "";
+    delete pending.model;
+    delete pending.effort;
+    await attempt(async () => {
+        await ipc.configureSession(current.id, model || null, effort || null);
+        await sessions.load();
+    });
+});
 
 function complete(name: string) {
     draft.value = `/${name} `;
@@ -172,7 +188,7 @@ const remove = () =>
 <template>
     <div v-if="!session" class="text-faint px-6 py-5">Session not found.</div>
     <div v-else class="flex h-full flex-col">
-        <header class="border-line flex items-center gap-3 border-b px-6 py-3">
+        <header class="border-line flex flex-wrap items-center gap-3 border-b px-6 py-3">
             <div class="min-w-0">
                 <h1 class="text-ink truncate text-[17px] font-semibold" dir="auto">
                     {{ session.title }}
@@ -180,11 +196,19 @@ const remove = () =>
                 <div class="text-mut flex items-center gap-2 text-[12px]">
                     <span class="size-1.5 rounded-full" :class="agentIdentity(session.agent).dot" />
                     {{ agentIdentity(session.agent).name }}
-                    <span v-if="session.model" class="font-mono">{{ session.model }}</span>
                     <span>· {{ session.projectName }}</span>
                 </div>
             </div>
             <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+                <ModelPicker
+                    compact
+                    :agent="session.agent"
+                    :disabled="busy"
+                    :model="session.model ?? ''"
+                    :effort="session.effort ?? ''"
+                    @update:model="(value) => (pending.model = value)"
+                    @update:effort="(value) => (pending.effort = value)"
+                />
                 <UsageBadges :agent="session.agent" :busy="busy" />
                 <StatusPill :state="session.state" />
             </div>

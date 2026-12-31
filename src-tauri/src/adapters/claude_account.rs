@@ -173,6 +173,12 @@ fn parse(initialize: &Value, usage: Option<&Value>) -> AccountReport {
             id: text(&m["value"]),
             name: text(&m["displayName"]),
             description: text(&m["description"]),
+            efforts: m["supportedEffortLevels"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|level| level.as_str().map(str::to_owned))
+                .collect(),
         })
         .collect();
     report.commands = initialize["commands"]

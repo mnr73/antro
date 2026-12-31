@@ -145,6 +145,7 @@ impl SessionManager {
                 agent: agent.into(),
                 title: found.title,
                 model: None,
+                effort: None,
             },
         )
         .await?;
@@ -214,6 +215,25 @@ impl SessionManager {
             .count())
     }
 
+    /// Changes model or effort. The conversation stays: the next turn resumes it in a new
+    /// process started with these settings.
+    pub async fn configure(
+        &self,
+        session_id: &str,
+        model: Option<String>,
+        effort: Option<String>,
+    ) -> Result<()> {
+        let _guard = self.ops.lock().await;
+        if is_busy(&sessions::get(&self.db, session_id).await?.state) {
+            return Err(Error::Invalid(
+                "wait for the current turn to finish first".into(),
+            ));
+        }
+        sessions::configure(&self.db, session_id, model, effort).await?;
+        self.stop_process(session_id).await;
+        Ok(())
+    }
+
     /// Sends one user turn, starting or resuming the agent process if needed.
     pub async fn send(&self, session_id: &str, text: &str) -> Result<()> {
         if text.trim().is_empty() {
@@ -249,6 +269,7 @@ impl SessionManager {
         let config = LaunchConfig {
             cwd: session.cwd.clone().into(),
             model: session.model.clone(),
+            effort: session.effort.clone(),
             resume: session.native_session_id.clone(),
         };
         let child = match supervisor::spawn(adapter.command(&config)) {
@@ -765,6 +786,7 @@ done
                 agent: "claude".into(),
                 title: String::new(),
                 model: None,
+                effort: None,
             })
             .await
             .unwrap();
@@ -944,6 +966,26 @@ done
         manager.stop_all().await;
     }
 
+    #[tokio::test]
+    async fn changing_model_and_effort_resumes_the_same_conversation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (manager, id) = setup(dir.path()).await;
+        manager.send(&id, "one").await.unwrap();
+        until(async || state(&manager, &id).await == "idle").await;
+        manager
+            .configure(&id, Some("opus".into()), Some("max".into()))
+            .await
+            .unwrap();
+        manager.send(&id, "two").await.unwrap();
+        until(async || state(&manager, &id).await == "idle").await;
+        let args = std::fs::read_to_string(dir.path().join("args.log")).unwrap();
+        let last = args.lines().last().unwrap();
+        for flag in ["--model=opus", "--effort=max", "--resume=native-1"] {
+            assert!(last.contains(flag), "{last}");
+        }
+        manager.stop_all().await;
+    }
+
     /// Spends real subscription quota: `cargo test live_claude -- --ignored`.
     #[tokio::test]
     #[ignore = "needs a signed-in Claude Code and uses quota"]
@@ -963,6 +1005,7 @@ done
                 agent: "claude".into(),
                 title: "live".into(),
                 model: Some("haiku".into()),
+                effort: None,
             })
             .await
             .unwrap()
@@ -1040,6 +1083,7 @@ done
                 agent: "claude".into(),
                 title: "live".into(),
                 model: Some("haiku".into()),
+                effort: None,
             })
             .await
             .unwrap()

@@ -50,6 +50,8 @@ export const ipc = {
     importSession: (agent: string, nativeId: string) =>
         call<Session>("import_session", { agent, nativeId }),
     restartCore: () => call<void>("shutdown"),
+    configureSession: (sessionId: string, model: string | null, effort: string | null) =>
+        call<void>("configure_session", { sessionId, model, effort }),
     sendMessage: (sessionId: string, text: string) =>
         call<void>("send_message", { sessionId, text }),
     stopSession: (sessionId: string) => call<void>("stop_session", { sessionId }),

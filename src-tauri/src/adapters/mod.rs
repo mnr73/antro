@@ -87,6 +87,8 @@ pub struct NamedItem {
     pub id: String,
     pub name: String,
     pub description: String,
+    /// Reasoning effort levels a model accepts, lowest first.
+    pub efforts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -111,6 +113,7 @@ pub struct Detection {
 pub struct LaunchConfig {
     pub cwd: PathBuf,
     pub model: Option<String>,
+    pub effort: Option<String>,
     pub resume: Option<String>,
 }
 

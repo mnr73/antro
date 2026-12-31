@@ -36,6 +36,8 @@ export interface Session {
     title: string;
     agent: string;
     model: string | null;
+    /** Missing while an older core is still running. */
+    effort?: string | null;
     nativeSessionId: string | null;
     state: SessionState;
     cwd: string;
@@ -48,6 +50,7 @@ export interface NewSession {
     agent: string;
     title: string;
     model: string | null;
+    effort?: string | null;
 }
 
 export interface AgentInfo {
@@ -125,7 +128,7 @@ export interface AccountReport {
     facts: Fact[];
     meters: Meter[];
     breakdown: Meter[];
-    models: { id: string; name: string; description: string }[];
+    models: { id: string; name: string; description: string; efforts?: string[] }[];
     commands: SlashCommand[];
     unrecognised: Fact[];
     /** Missing while an older core is still running. */
