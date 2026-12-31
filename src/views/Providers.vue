@@ -24,11 +24,7 @@ function status(a: (typeof agents.agents)[number]) {
 </script>
 
 <template>
-    <div class="h-full overflow-y-auto px-6 py-5">
-        <h1 class="text-ink text-[20px] font-semibold">Providers</h1>
-        <p class="text-mut mt-1 mb-4">
-            The agent CLIs on this machine. Sign-in stays with each CLI.
-        </p>
+    <div>
         <p v-if="agents.error" role="alert" class="text-warn">{{ agents.error }}</p>
         <div v-for="a in agents.agents" :key="a.id" class="border-line rounded-card mb-3 border">
             <button

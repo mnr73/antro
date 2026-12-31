@@ -30,19 +30,49 @@
     --font-mono: "Geist Mono Variable", ui-monospace, monospace;
     --font-chat-rtl: "Vazirmatn Variable", sans-serif;
 
-    --radius-panel: 22px;
+    --radius-panel: 12px;
     --radius-card: 12px;
     --radius-control: 9px;
 }
 
+/* The same tokens in daylight; accents are darkened to stay readable on white. */
+:root[data-theme="light"] {
+    --color-bg: #e9ecf2;
+    --color-panel: #ffffff;
+    --color-panel-2: #f1f3f7;
+    --color-code: #f6f8fb;
+    --color-line: rgb(15 23 42 / 0.1);
+    --color-line-2: rgb(15 23 42 / 0.18);
+    --color-ink: #141824;
+    --color-body: #2b3242;
+    --color-mut: #535d72;
+    --color-faint: #636d82;
+    --color-rail: #6d778d;
+    --color-claude: #4453c9;
+    --color-open: #0b7a56;
+    --color-codex: #86600a;
+    --color-gemini: #0b6f89;
+    --color-custom: #ad2f66;
+    --color-ok: #0b7a56;
+    --color-warn: #c2362b;
+    --color-ring: #5566e0;
+    --shadow-panel: 0 8px 24px rgb(15 23 42 / 0.08);
+    color-scheme: light;
+}
+
 @layer base {
+    :root:not([data-theme="light"]) {
+        --shadow-panel: 0 24px 60px rgb(0 0 0 / 0.35);
+    }
     html,
     body,
     #app {
         height: 100%;
     }
-    :root {
+    :root:not([data-theme="light"]) {
         color-scheme: dark;
+    }
+    :root {
         scrollbar-width: thin;
         scrollbar-color: var(--color-line-2) transparent;
     }
@@ -85,6 +115,7 @@
 /* Chat prose. Vazirmatn supplies the Arabic glyphs through the font stack. */
 .prose-chat {
     font-family: var(--font-sans), var(--font-chat-rtl);
+    font-size: var(--chat-size, 14px);
     line-height: 1.65;
     overflow-wrap: anywhere;
 }
@@ -117,7 +148,7 @@
 }
 .prose-chat code {
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: 0.9em;
     unicode-bidi: isolate;
 }
 .prose-chat :not(pre) > code {

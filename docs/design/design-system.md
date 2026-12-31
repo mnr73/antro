@@ -64,8 +64,8 @@ Repo lanes in multi-repo Git reuse the agent palette as repo identity:
 
 ## Geometry & spacing
 
-- Radii: main panel **22**; cards/blocks **12–14**; controls **8–10**; pills 999.
-- Spacing rhythm 4/8. Rail 62; top bar 66; panel margin 0 22 20.
+- Radii: main panel **12**; cards/blocks **12–14**; controls **8–10**; pills 999.
+- Spacing rhythm 4/8. Rail 62; top bar 56; panel margin 0 8 8.
 - Dividers 1px `--line`; raised borders `--line-2`. Shadows only on the main panel
   (`0 24px 60px rgba(0,0,0,.35)`) and floating cards.
 - Status pills: tinted bg (colour at ~12%) + coloured dot + label.
@@ -100,3 +100,8 @@ Repo lanes in multi-repo Git reuse the agent palette as repo identity:
 | 04 | Terminal (PTY tabs, ANSI) | [04-terminal.jpg](screenshots/04-terminal.jpg) |
 | 05 | Logs (structured events, filters) | [05-logs.jpg](screenshots/05-logs.jpg) |
 | 06 | Git (multi-repo history, worktrees, branches, sync) | [06-git.jpg](screenshots/06-git.jpg) |
+
+## Themes and size
+
+Dark is the reference. A light theme overrides the same colour tokens in `style.css`. Theme
+(dark, light, system), interface scale and chat text size are set in Settings → Appearance.

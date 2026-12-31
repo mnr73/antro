@@ -35,8 +35,7 @@ function reset(kind: SoundKind) {
 </script>
 
 <template>
-    <section class="border-line mt-5 border-t pt-4">
-        <h2 class="text-ink font-semibold">Sounds</h2>
+    <div>
         <label class="text-mut my-2 flex items-center gap-2">
             <input type="checkbox" :checked="!muted" @change="sounds.setMuted((muted = !muted))" />
             Play sounds while this window is open
@@ -71,5 +70,5 @@ function reset(kind: SoundKind) {
                 </Button>
             </li>
         </ul>
-    </section>
+    </div>
 </template>

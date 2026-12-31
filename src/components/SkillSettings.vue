@@ -38,11 +38,7 @@ async function browse() {
 </script>
 
 <template>
-    <section class="border-line mt-5 border-t pt-4">
-        <h2 class="text-ink font-semibold">Skill folders</h2>
-        <p class="text-mut my-2">
-            Antro looks for SKILL.md files in these folders, so you can ask an agent to read them.
-        </p>
+    <div>
         <ul class="flex flex-col gap-1">
             <li v-for="row in counts" :key="row.folder" class="flex items-center gap-3">
                 <span class="text-ink font-mono text-[12px]" dir="ltr">{{ row.folder }}</span>
@@ -69,5 +65,5 @@ async function browse() {
         <p v-if="error || store.error" role="alert" class="text-warn mt-2">
             {{ error || store.error }}
         </p>
-    </section>
+    </div>
 </template>

@@ -10,6 +10,7 @@ import TopBar from "@/components/TopBar.vue";
 import { onCoreConnected } from "@/lib/ipc";
 import { useAccountStore } from "@/stores/account";
 import { useAgentsStore } from "@/stores/agents";
+import { useAppearanceStore } from "@/stores/appearance";
 import { useChatStore } from "@/stores/chat";
 import { useEventsStore } from "@/stores/events";
 import { useLoginsStore } from "@/stores/logins";
@@ -21,11 +22,11 @@ import Chat from "@/views/Chat.vue";
 import Dashboard from "@/views/Dashboard.vue";
 import Placeholder from "@/views/Placeholder.vue";
 import Projects from "@/views/Projects.vue";
-import Providers from "@/views/Providers.vue";
 import Sessions from "@/views/Sessions.vue";
 import Settings from "@/views/Settings.vue";
 
 const ui = useUiStore();
+const appearance = useAppearanceStore();
 
 onMounted(() => {
     // Listen first, then catch up, so no request falls in between.
@@ -51,6 +52,12 @@ onMounted(() => {
 });
 
 useEventListener("keydown", (e: KeyboardEvent) => {
+    if ((e.metaKey || e.ctrlKey) && ["=", "+", "-", "0"].includes(e.key)) {
+        e.preventDefault();
+        if (e.key === "0") appearance.scale = 100;
+        else appearance.zoom(e.key === "-" ? -1 : 1);
+        return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         if (ui.projectForm === null && ui.newSessionFor === null) ui.paletteOpen = !ui.paletteOpen;
@@ -63,19 +70,18 @@ useEventListener("keydown", (e: KeyboardEvent) => {
         <IconRail />
         <div class="flex min-w-0 flex-1 flex-col">
             <TopBar />
-            <p v-if="ui.coreOutdated" role="status" class="text-mut mx-[22px] mb-2 text-[12px]">
+            <p v-if="ui.coreOutdated" role="status" class="text-mut mx-2 mb-2 text-[12px]">
                 Agents are still working in the previous version of the core. It updates itself when
                 they finish.
             </p>
             <main
-                class="rounded-panel border-line bg-panel mx-[22px] mb-5 min-h-0 flex-1 overflow-hidden border shadow-[0_24px_60px_rgb(0_0_0/0.35)]"
+                class="rounded-panel border-line bg-panel mx-2 mb-2 min-h-0 flex-1 overflow-hidden border shadow-(--shadow-panel)"
             >
                 <Dashboard v-if="ui.view === 'dashboard'" />
                 <Projects v-else-if="ui.view === 'projects'" />
                 <Sessions v-else-if="ui.view === 'sessions'" />
-                <Settings v-else-if="ui.view === 'settings'" />
+                <Settings v-else-if="ui.view === 'settings' || ui.view === 'providers'" />
                 <Chat v-else-if="ui.view === 'chat'" />
-                <Providers v-else-if="ui.view === 'providers'" />
                 <Placeholder
                     v-else
                     title="Machines"

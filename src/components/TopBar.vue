@@ -9,7 +9,7 @@ const ui = useUiStore();
 </script>
 
 <template>
-    <header class="flex h-[66px] shrink-0 items-center gap-4 px-[22px]">
+    <header class="flex h-14 shrink-0 items-center gap-3 px-2">
         <button
             type="button"
             class="border-line bg-panel text-faint flex h-[42px] w-[440px] items-center gap-3 rounded-[11px] border px-3.5"

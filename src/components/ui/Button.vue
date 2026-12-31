@@ -6,7 +6,7 @@ const button = cva(
     {
         variants: {
             variant: {
-                solid: "bg-ink text-bg hover:bg-white",
+                solid: "bg-ink text-bg hover:opacity-90",
                 outline: "border-line-2 text-ink hover:bg-panel-2 border",
                 ghost: "text-mut hover:bg-panel-2 hover:text-ink",
                 danger: "text-warn hover:bg-warn/10",

@@ -135,3 +135,8 @@ export async function onFilesDropped(handler: (paths: string[]) => void): Promis
         if (e.payload.type === "drop") handler(e.payload.paths);
     });
 }
+
+/** Scales the whole window, layout included. */
+export async function setZoom(factor: number): Promise<void> {
+    if (isTauri()) await getCurrentWebview().setZoom(factor);
+}
