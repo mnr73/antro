@@ -540,7 +540,7 @@ const remove = () =>
                         <div ref="scroller" class="h-full overflow-y-auto" @scroll="onScroll">
                             <div
                                 class="mx-auto flex max-w-[780px] flex-col gap-3 px-6 py-5"
-                                :class="questions.length > 1 && 'pr-11'"
+                                :class="questions.length > 1 && 'pr-14'"
                             >
                                 <Button
                                     v-if="start > 0"
