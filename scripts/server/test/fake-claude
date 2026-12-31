@@ -1,0 +1,17 @@
+#!/bin/sh
+# Answers like Claude Code's stream-json, without an account or a model.
+case "${1:-}" in
+    --version) echo "2.1.358 (Claude Code)"; exit 0 ;;
+    auth) echo '{"loggedIn":true}'; exit 0 ;;
+esac
+sid=fake-session
+for arg in "$@"; do case "$arg" in --resume=*) sid=${arg#--resume=} ;; esac; done
+while read -r line; do
+    case "$line" in *control_request*) continue ;; esac
+    echo '{"type":"system","subtype":"init","session_id":"'"$sid"'"}'
+    # Long enough to close the window while it works.
+    sleep 8
+    date > fake-agent-finished.txt
+    echo '{"type":"assistant","message":{"id":"a","content":[{"type":"text","text":"Done on '"$(hostname)"'."}]}}'
+    echo '{"type":"result","subtype":"success","is_error":false}'
+done

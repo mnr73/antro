@@ -107,6 +107,10 @@ impl Core {
                 }
                 json(projects::delete(&self.db, &id).await?)
             }
+            "browse_dirs" => {
+                let path: Option<String> = arg(params, "path")?;
+                json(blocking(move || workspace::browse(path.as_deref())).await??)
+            }
             "inspect_path" => {
                 let path: PathBuf = arg(params, "path")?;
                 json(blocking(move || repo::inspect(&path)).await?)

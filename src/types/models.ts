@@ -273,3 +273,9 @@ export interface SessionFolder {
 }
 
 export type CreatedSession = Session & { warning: string | null };
+
+export interface Browse {
+    path: string;
+    parent: string | null;
+    dirs: string[];
+}

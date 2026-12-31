@@ -12,6 +12,7 @@ pub enum Error {
     Database(#[from] sqlx::Error),
     #[error("migration error: {0}")]
     Migration(#[from] sqlx::migrate::MigrateError),
+    #[cfg(feature = "desktop")]
     #[error("credential store error: {0}")]
     Secrets(#[from] keyring::Error),
     #[error("{0}")]
@@ -27,6 +28,7 @@ impl Error {
             Self::NotFound => "not_found",
             Self::DuplicatePath => "duplicate_path",
             Self::Database(_) | Self::Migration(_) => "database",
+            #[cfg(feature = "desktop")]
             Self::Secrets(_) => "secrets",
             Self::Io(_) => "io",
         }

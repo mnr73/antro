@@ -1,0 +1,11 @@
+[Unit]
+Description=Antro core (agents keep working with no window connected)
+
+[Service]
+# A login shell, so the agents are found the way you find them in a terminal.
+ExecStart=/bin/bash -lc 'PATH="$HOME/.local/bin:$PATH" exec "$HOME/.local/bin/antrod" serve'
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

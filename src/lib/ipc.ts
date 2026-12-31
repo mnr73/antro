@@ -9,6 +9,7 @@ import type { AntroEvent, Decision } from "@/types/events";
 import type {
     AccountReport,
     AgentInfo,
+    Browse,
     Commit,
     CreatedSession,
     DirEntry,
@@ -53,6 +54,7 @@ export const ipc = {
     updateProject: (id: string, input: ProjectInput) =>
         call<Project>("update_project", { id, input }),
     deleteProject: (id: string) => call<void>("delete_project", { id }),
+    browseDirs: (path: string | null) => call<Browse>("browse_dirs", { path }),
     inspectPath: (path: string) => call<PathInfo>("inspect_path", { path }),
     listSessions: () => call<Session[]>("list_sessions"),
     listAgents: () => call<AgentInfo[]>("list_agents"),
@@ -119,8 +121,22 @@ export async function openExternal(url: string): Promise<void> {
     if (isTauri()) await openUrl(url);
 }
 
+let onServer = false;
+let remotePicker: (() => Promise<string | null>) | null = null;
+export const setRemotePicker = (picker: () => Promise<string | null>) => (remotePicker = picker);
+
+/** Points the window at a server over SSH, or back at this computer with `null`. */
+export async function connectMachine(destination: string | null): Promise<void> {
+    if (!isTauri()) return;
+    await invoke("connect_machine", { destination });
+    onServer = destination !== null;
+}
+
+/** A folder on whichever machine is in use. */
 export async function pickFolder(): Promise<string | null> {
-    return isTauri() ? await open({ directory: true, multiple: false }) : null;
+    if (!isTauri()) return null;
+    if (onServer) return (await remotePicker?.()) ?? null;
+    return await open({ directory: true, multiple: false });
 }
 
 export async function onAntroEvent(handler: (event: AntroEvent) => void): Promise<void> {
@@ -140,7 +156,8 @@ export async function onCoreConnected(handler: (outdated: boolean) => void): Pro
 export async function onFilesDropped(handler: (paths: string[]) => void): Promise<() => void> {
     if (!isTauri()) return () => {};
     return getCurrentWebview().onDragDropEvent((e) => {
-        if (e.payload.type === "drop") handler(e.payload.paths);
+        // Files of this computer mean nothing to an agent on a server.
+        if (e.payload.type === "drop" && !onServer) handler(e.payload.paths);
     });
 }
 

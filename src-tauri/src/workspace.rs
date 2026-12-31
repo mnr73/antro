@@ -687,6 +687,37 @@ pub fn search(trace: &Trace, query: &str) -> Vec<Match> {
     found
 }
 
+#[derive(Debug, Serialize)]
+pub struct Browse {
+    pub path: PathBuf,
+    pub parent: Option<PathBuf>,
+    pub dirs: Vec<String>,
+}
+
+/// The folders under `path`, or under the home folder. For choosing a folder on a machine
+/// whose own file picker cannot be shown.
+pub fn browse(path: Option<&str>) -> Result<Browse> {
+    let path = match path.map(str::trim).filter(|p| !p.is_empty()) {
+        Some(path) => PathBuf::from(path),
+        None => std::env::var_os("HOME").map_or_else(|| "/".into(), PathBuf::from),
+    };
+    if !path.is_absolute() {
+        return Err(Error::Invalid("folder must be an absolute path".into()));
+    }
+    let path = path.canonicalize()?;
+    let mut dirs: Vec<String> = fs::read_dir(&path)?
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    dirs.sort_by_cached_key(|n| (n.starts_with('.'), n.to_lowercase()));
+    Ok(Browse {
+        parent: path.parent().map(Path::to_owned),
+        path,
+        dirs,
+    })
+}
+
 pub fn read_file(trace: &Trace, root: &Path, path: &str) -> Result<Text> {
     let full = under(trace, root, path)?;
     if !full.is_file() {

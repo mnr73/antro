@@ -194,6 +194,10 @@ history was skipped by choice. Codex and Gemini multi-dir wiring waits for those
 
 ## Phase 8 — Remote machines, recovery, polish & packaging
 
+Status (2026-12-31): remote machines work ([ADR 0010](adr/0010-remote-machines-over-ssh.md)),
+tested end to end against a Docker server with a stand-in agent. Phase 7 was postponed by the
+owner. Scheduled tasks are a later idea.
+
 **Goal:** beyond-local execution and a shippable beta.
 
 **Work**

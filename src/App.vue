@@ -6,6 +6,7 @@ import CommandPalette from "@/components/CommandPalette.vue";
 import IconRail from "@/components/IconRail.vue";
 import NewSessionDialog from "@/components/NewSessionDialog.vue";
 import ProjectForm from "@/components/ProjectForm.vue";
+import RemoteFolderDialog from "@/components/RemoteFolderDialog.vue";
 import TopBar from "@/components/TopBar.vue";
 import { onCoreConnected } from "@/lib/ipc";
 import { useAccountStore } from "@/stores/account";
@@ -20,7 +21,7 @@ import { useSessionsStore } from "@/stores/sessions";
 import { useUiStore } from "@/stores/ui";
 import Chat from "@/views/Chat.vue";
 import Dashboard from "@/views/Dashboard.vue";
-import Placeholder from "@/views/Placeholder.vue";
+import Machines from "@/views/Machines.vue";
 import Projects from "@/views/Projects.vue";
 import Sessions from "@/views/Sessions.vue";
 import Settings from "@/views/Settings.vue";
@@ -82,15 +83,12 @@ useEventListener("keydown", (e: KeyboardEvent) => {
                 <Sessions v-else-if="ui.view === 'sessions'" />
                 <Settings v-else-if="ui.view === 'settings' || ui.view === 'providers'" />
                 <Chat v-else-if="ui.view === 'chat'" />
-                <Placeholder
-                    v-else
-                    title="Machines"
-                    note="Remote machines over SSH come in a later phase."
-                />
+                <Machines v-else />
             </main>
         </div>
         <CommandPalette />
         <ProjectForm />
         <NewSessionDialog />
+        <RemoteFolderDialog />
     </div>
 </template>

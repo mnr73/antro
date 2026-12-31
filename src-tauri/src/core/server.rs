@@ -65,6 +65,38 @@ pub fn run(data_dir: PathBuf) -> std::result::Result<(), Box<dyn std::error::Err
     Ok(())
 }
 
+/// The core of a server: it stays up with no window connected.
+pub fn run_server(data_dir: PathBuf) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    tokio::runtime::Runtime::new()?.block_on(serve(data_dir, 0, Duration::MAX))?;
+    Ok(())
+}
+
+/// Joins standard input and output to the core's socket, starting the core if the service is
+/// not running. This is what a window runs over SSH.
+pub fn bridge(exe: &Path, data_dir: &Path) -> std::io::Result<()> {
+    tokio::runtime::Runtime::new()?.block_on(async {
+        let mut stream = UnixStream::connect(socket(data_dir)).await;
+        if stream.is_err() {
+            launch(exe, data_dir)?;
+            for _ in 0..100 {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                stream = UnixStream::connect(socket(data_dir)).await;
+                if stream.is_ok() {
+                    break;
+                }
+            }
+        }
+        let (mut from_core, mut to_core) = stream?.into_split();
+        let (mut input, mut output) = (tokio::io::stdin(), tokio::io::stdout());
+        tokio::select! {
+            sent = tokio::io::copy(&mut input, &mut to_core) => sent.map(drop),
+            received = tokio::io::copy(&mut from_core, &mut output) => received.map(drop),
+        }
+    })?;
+    // The read of standard input cannot be cancelled, and must not keep the process alive.
+    std::process::exit(0);
+}
+
 /// Held for as long as the core lives, so there is one per data folder.
 fn lock(data_dir: &Path) -> Result<Option<File>> {
     let file = OpenOptions::new()
