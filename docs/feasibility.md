@@ -89,6 +89,9 @@ Adapter recordings (`src-tauri/tests/fixtures/claude/`, sanitized) with
   public doc; whether limit-reset grants appear there is **unverified**.
 - Slash commands sent as user text (`/context`, `/usage`) answer as a synthetic `assistant`
   message with `num_turns: 0`.
+- OpenCode 2.7.0 (`opencode acp`): `session/new` returns model, effort and mode as `configOptions`;
+  `session/request_permission` is honoured when `edit`/`bash` are set to `ask`; a prompted model
+  becomes the CLI's default model.
 - `claude auth status` prints JSON with `loggedIn`; Antro reads only that field.
 
 ### 2.2 OpenCode 2.7.0 — native ACP server works

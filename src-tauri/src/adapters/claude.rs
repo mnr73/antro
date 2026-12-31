@@ -182,15 +182,7 @@ impl AgentAdapter for ClaudeCodeAdapter {
         command
     }
 
-    fn encode_input(&self, text: &str) -> String {
-        let message = json!({
-            "type": "user",
-            "message": { "role": "user", "content": [{ "type": "text", "text": text }] },
-        });
-        format!("{message}\n")
-    }
-
-    fn translator(&self, session_id: &str) -> Box<dyn Translator> {
+    fn translator(&self, session_id: &str, _config: &LaunchConfig) -> Box<dyn Translator> {
         Box::new(ClaudeTranslator {
             session_id: session_id.to_owned(),
             ..Default::default()
@@ -423,6 +415,14 @@ impl ClaudeTranslator {
 }
 
 impl Translator for ClaudeTranslator {
+    fn input(&mut self, text: &str) -> String {
+        let message = json!({
+            "type": "user",
+            "message": { "role": "user", "content": [{ "type": "text", "text": text }] },
+        });
+        format!("{message}\n")
+    }
+
     fn line(&mut self, line: &str) -> Vec<Output> {
         let mut out = Vec::new();
         let Ok(event) = serde_json::from_str::<Value>(line) else {
@@ -500,7 +500,7 @@ mod tests {
     const RESUME: &str = include_str!("../../tests/fixtures/claude/resume.jsonl");
 
     fn replay(fixture: &str) -> Vec<Output> {
-        let mut translator = ClaudeCodeAdapter::default().translator("s");
+        let mut translator = ClaudeCodeAdapter::default().translator("s", &config());
         fixture.lines().flat_map(|l| translator.line(l)).collect()
     }
 
@@ -523,6 +523,15 @@ mod tests {
             }
         }
         lines
+    }
+
+    fn config() -> LaunchConfig {
+        LaunchConfig {
+            cwd: "/".into(),
+            model: None,
+            effort: None,
+            resume: None,
+        }
     }
 
     #[test]
@@ -577,7 +586,7 @@ mod tests {
 
     #[test]
     fn silent_success_and_errors_fail_the_turn() {
-        let mut translator = ClaudeCodeAdapter::default().translator("s");
+        let mut translator = ClaudeCodeAdapter::default().translator("s", &config());
         let silent = translator.line(r#"{"type":"result","subtype":"success","is_error":false}"#);
         assert!(matches!(
             silent.last(),
@@ -636,7 +645,7 @@ mod tests {
 
     #[test]
     fn recorded_permission_requests_offer_only_narrow_session_grants() {
-        let mut translator = ClaudeCodeAdapter::default().translator("s");
+        let mut translator = ClaudeCodeAdapter::default().translator("s", &config());
         let outputs: Vec<_> = PERMISSIONS
             .lines()
             .flat_map(|l| translator.line(l))
@@ -669,7 +678,7 @@ mod tests {
 
     #[test]
     fn unknown_control_requests_are_answered() {
-        let mut translator = ClaudeCodeAdapter::default().translator("s");
+        let mut translator = ClaudeCodeAdapter::default().translator("s", &config());
         let out = translator
             .line(r#"{"type":"control_request","request_id":"r","request":{"subtype":"other"}}"#);
         assert!(matches!(&out[..], [Output::Reply(line)] if line.contains("error")));

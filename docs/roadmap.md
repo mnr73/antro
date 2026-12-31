@@ -120,6 +120,9 @@ the desktop window. ACP permissions arrive with the ACP client in Phase 4.
 
 ---
 
+Status (2026-12-31): OpenCode (ACP) is implemented and passed a live reject-and-resume test; Codex,
+the sign-in terminal and API key management are not started.
+
 ## Phase 5 — Workspace tabs (Changes · Files · Terminal · Logs · Git)
 
 **Goal:** the full Orbit session workspace on a real session.

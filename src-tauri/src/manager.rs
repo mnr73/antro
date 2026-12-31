@@ -45,7 +45,8 @@ struct Live {
 }
 
 enum Command {
-    Line(String),
+    /// A user turn.
+    Input(String),
     Answer {
         request_id: String,
         decision: Decision,
@@ -258,10 +259,9 @@ impl SessionManager {
         });
         session_task.set_state(SessionState::Running).await?;
 
-        let line = adapter.encode_input(text);
         let delivered = locked(&self.live)
             .get(session_id)
-            .is_some_and(|l| l.input.send(Command::Line(line.clone())).is_ok());
+            .is_some_and(|l| l.input.send(Command::Input(text.into())).is_ok());
         if delivered {
             return Ok(());
         }
@@ -285,8 +285,8 @@ impl SessionManager {
         let generation = self.generation.fetch_add(1, Ordering::Relaxed);
         let (input, input_rx) = mpsc::unbounded_channel();
         let (stop, stop_rx) = oneshot::channel();
-        let _ = input.send(Command::Line(line));
-        let translator = adapter.translator(session_id);
+        let _ = input.send(Command::Input(text.into()));
+        let translator = adapter.translator(session_id, &config);
         let live = self.live.clone();
         let id = session_id.to_owned();
         // Held across spawn so the task cannot try to deregister before it is registered.
@@ -663,12 +663,18 @@ impl Task {
             String::from_utf8_lossy(&tail).into_owned()
         });
         let mut lines = BufReader::new(stdout).lines();
+        if let Err(err) = stdin.write_all(translator.start().as_bytes()).await {
+            self.log(
+                LogLevel::Error,
+                &format!("could not reach the agent: {err}"),
+            );
+        }
 
         let end = loop {
             let outgoing = tokio::select! {
                 _ = &mut stop => break End::Stopped,
                 Some(command) = input.recv() => match command {
-                    Command::Line(line) => line,
+                    Command::Input(text) => translator.input(&text),
                     Command::Answer { request_id, decision, done } => {
                         match self.answer(translator.as_mut(), request_id, decision).await {
                             Ok(line) => {
@@ -983,6 +989,69 @@ done
         for flag in ["--model=opus", "--effort=max", "--resume=native-1"] {
             assert!(last.contains(flag), "{last}");
         }
+        manager.stop_all().await;
+    }
+
+    #[tokio::test]
+    #[ignore = "needs OpenCode and a free model"]
+    async fn live_opencode_reject_then_resume() {
+        use crate::adapters::opencode::OpenCodeAdapter;
+        let dir = tempfile::tempdir().unwrap();
+        let (_, _) = setup(dir.path()).await;
+        let pool = db::open(&dir.path().join("antro.db")).await.unwrap();
+        let project = projects::list(&pool).await.unwrap().remove(0);
+        let manager = SessionManager::new(
+            pool,
+            EventBus::new(),
+            vec![Arc::new(OpenCodeAdapter::default())],
+        );
+        let id = manager
+            .create(NewSession {
+                project_id: project.id,
+                agent: "opencode".into(),
+                title: "live".into(),
+                model: Some("opencode/deepseek-v4.1-flash-free".into()),
+                effort: Some("low".into()),
+            })
+            .await
+            .unwrap()
+            .id;
+        let turn = async |text: &str| {
+            let mut asked = 0;
+            manager.send(&id, text).await.unwrap();
+            tokio::time::timeout(Duration::from_secs(150), async {
+                loop {
+                    match state(&manager, &id).await.as_str() {
+                        "waiting_approval" => {
+                            for r in permissions::pending(&manager.db).await.unwrap() {
+                                manager
+                                    .respond(&id, &r.request_id, Decision::Reject)
+                                    .await
+                                    .unwrap();
+                                asked += 1;
+                            }
+                        }
+                        "running" => {}
+                        other => break assert_eq!(other, "idle"),
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            })
+            .await
+            .expect("turn did not finish");
+            asked
+        };
+        let asked = turn("Remember the word walrus. Then run `mkdir refused_dir`.").await;
+        assert!(asked >= 1);
+        assert!(!dir.path().join("refused_dir").exists());
+
+        manager.stop_all().await;
+        turn("Which word did I ask you to remember? Reply with that word only.").await;
+        let entries = transcript::load(&manager.db, &id).await.unwrap();
+        let Some(Entry::Message { content, .. }) = entries.last() else {
+            panic!("no reply: {entries:?}");
+        };
+        assert!(content.to_lowercase().contains("walrus"), "{content}");
         manager.stop_all().await;
     }
 

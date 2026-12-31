@@ -169,6 +169,14 @@ The window picks a sound from the event stream (finished, approval, question, fa
 no question event, so a turn ending in a question mark counts as one. Custom files stay in the
 window's local storage. A closed window makes no sound.
 
+### OpenCode
+
+Driven over ACP (`opencode acp`). The adapter's translator does the handshake, queues the first
+prompt and resumes with `session/resume`. OpenCode allows shell and edits by default, so Antro asks
+for `edit` and `bash` to prompt unless the user has permission rules of their own, which are then
+left alone. "Always allow" is not offered: it may outlive the session. Not yet read: OpenCode's
+terminal sessions, plan limits, and the plan mode.
+
 ### Terminal sessions
 
 An adapter may list conversations started in the agent's own terminal and read their history.

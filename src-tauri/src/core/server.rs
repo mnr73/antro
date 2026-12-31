@@ -20,8 +20,12 @@ use tokio::{
 
 use super::{build_of, socket, Core};
 use crate::{
-    adapters::claude::ClaudeCodeAdapter, db, error::Result, events::EventBus,
-    manager::SessionManager, sessions,
+    adapters::{claude::ClaudeCodeAdapter, opencode::OpenCodeAdapter},
+    db,
+    error::Result,
+    events::EventBus,
+    manager::SessionManager,
+    sessions,
 };
 
 /// With no window open and no agent working, the core has nothing left to do.
@@ -83,7 +87,10 @@ pub(super) async fn serve(data_dir: PathBuf, build: u64, idle_exit: Duration) ->
         sessions: SessionManager::new(
             db.clone(),
             bus.clone(),
-            vec![Arc::new(ClaudeCodeAdapter::default())],
+            vec![
+                Arc::new(ClaudeCodeAdapter::default()),
+                Arc::new(OpenCodeAdapter::default()),
+            ],
         ),
         db,
         bus,

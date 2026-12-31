@@ -6,6 +6,7 @@
 pub mod claude;
 mod claude_account;
 mod claude_history;
+pub mod opencode;
 
 use std::{path::PathBuf, process::Command};
 
@@ -131,6 +132,13 @@ pub enum Output {
 
 /// Stateful decoder for one agent process.
 pub trait Translator: Send {
+    /// What to write as soon as the process is up.
+    fn start(&mut self) -> String {
+        String::new()
+    }
+    /// Encodes one user turn, newline terminated. Empty if it has to wait for the agent;
+    /// it then goes out as a [`Output::Reply`].
+    fn input(&mut self, text: &str) -> String;
     fn line(&mut self, line: &str) -> Vec<Output>;
     /// Encodes the user's answer. `None` if that request is no longer open.
     fn answer(&mut self, request_id: &str, decision: Decision) -> Option<String>;
@@ -159,7 +167,5 @@ pub trait AgentAdapter: Send + Sync {
         None
     }
     fn command(&self, config: &LaunchConfig) -> Command;
-    /// One user turn, newline terminated.
-    fn encode_input(&self, text: &str) -> String;
-    fn translator(&self, session_id: &str) -> Box<dyn Translator>;
+    fn translator(&self, session_id: &str, config: &LaunchConfig) -> Box<dyn Translator>;
 }
