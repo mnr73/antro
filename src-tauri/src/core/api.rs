@@ -146,6 +146,8 @@ impl Core {
                 let path: String = arg(params, "path")?;
                 json(self.sessions.detach(&session()?, &path).await?)
             }
+            "session_totals" => json(usage::session(&self.db, &session()?).await?),
+            "session_details" => json(self.sessions.details(&session()?).await?),
             "terminal_sessions" => json(self.sessions.terminal_sessions().await?),
             "import_session" => {
                 let agent: String = arg(params, "agent")?;

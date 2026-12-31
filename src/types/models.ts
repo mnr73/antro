@@ -279,3 +279,23 @@ export interface Browse {
     parent: string | null;
     dirs: string[];
 }
+
+export interface DetailItem {
+    name: string;
+    note: string | null;
+    tokens: number | null;
+}
+
+export interface SessionDetails {
+    context: { used: number; max: number; parts: DetailItem[] } | null;
+    facts: { label: string; value: string }[];
+    groups: { title: string; items: DetailItem[] }[];
+}
+
+export interface SessionTotals {
+    tokensIn: number;
+    tokensOut: number;
+    cost: number | null;
+    messages: number;
+    toolCalls: number;
+}

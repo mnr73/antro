@@ -26,7 +26,9 @@ import type {
     ProjectInput,
     Repo,
     Session,
+    SessionDetails,
     SessionFolder,
+    SessionTotals,
     Skill,
     SkillActivity,
     TerminalSession,
@@ -88,6 +90,8 @@ export const ipc = {
     removeAccount: (id: string) => call<void>("remove_account", { id }),
     accountSignedIn: (id: string) => call<boolean | null>("account_signed_in", { id }),
     createSession: (input: NewSession) => call<CreatedSession>("create_session", { input }),
+    sessionTotals: (sessionId: string) => call<SessionTotals>("session_totals", { sessionId }),
+    sessionDetails: (sessionId: string) => call<SessionDetails>("session_details", { sessionId }),
     sessionFolders: (sessionId: string) => call<SessionFolder[]>("session_folders", { sessionId }),
     attachFolder: (sessionId: string, folder: LinkedFolder) =>
         call<string | null>("attach_folder", { sessionId, folder }),

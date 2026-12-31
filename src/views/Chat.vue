@@ -15,6 +15,7 @@ import ApprovalCard from "@/components/ApprovalCard.vue";
 import ChangesTab from "@/components/ChangesTab.vue";
 import ChatMinimap from "@/components/ChatMinimap.vue";
 import CopyButton from "@/components/CopyButton.vue";
+import DetailsTab from "@/components/DetailsTab.vue";
 import FilesPanel from "@/components/FilesPanel.vue";
 import FoldersPanel from "@/components/FoldersPanel.vue";
 import HistoryTab from "@/components/HistoryTab.vue";
@@ -68,7 +69,7 @@ const draft = computed({
 const confirmingDelete = ref(false);
 
 const workspace = useWorkspaceStore();
-const TABS = { chat: "Chat", changes: "Changes", history: "Graph" } as const;
+const TABS = { chat: "Chat", details: "Details", changes: "Changes", history: "Graph" } as const;
 const tab = ref<keyof typeof TABS>("chat");
 /** The one side panel that is open. */
 const panel = ref<"files" | "skills" | "folders" | null>(null);
@@ -526,6 +527,14 @@ const remove = () =>
                     v-if="tab === 'changes'"
                     :key="session.id"
                     :session-id="session.id"
+                    class="min-h-0 flex-1"
+                />
+                <DetailsTab
+                    v-if="tab === 'details'"
+                    :key="session.id"
+                    :session="session"
+                    :folders="folders"
+                    :busy="busy"
                     class="min-h-0 flex-1"
                 />
                 <HistoryTab

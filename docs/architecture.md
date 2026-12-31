@@ -193,6 +193,12 @@ The user registers folders holding `SKILL.md` files. Chosen skills are asked for
 appended to the message, so every agent understands it. Which skills a session read or wrote is
 worked out from its successful tool calls (`session_skills`); an indirect read is not seen.
 
+### Session details
+
+`session_details` asks the agent about one conversation without a model turn: Claude Code over
+control requests (`get_context_usage`, `mcp_status`) in a resumed process that persists nothing,
+OpenCode through `opencode api`. The UI renders the generic answer.
+
 ### Terminal sessions
 
 An adapter may list conversations started in the agent's own terminal and read their history.

@@ -11,7 +11,7 @@ use std::{
 
 use serde_json::{json, Value};
 
-use super::{AccountReport, Fact, Meter, NamedItem, SlashCommand};
+use super::{AccountReport, Context, Details, Fact, Group, Item, Meter, NamedItem, SlashCommand};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 const REQUESTS: [&str; 2] = ["initialize", "get_usage"];
@@ -52,7 +52,7 @@ pub fn fetch(mut command: Command) -> Result<AccountReport, String> {
     let mut child = command
         .spawn()
         .map_err(|e| format!("could not start the CLI: {e}"))?;
-    let answers = ask(&mut child);
+    let answers = ask(&mut child, &REQUESTS);
     let _ = child.kill();
     let _ = child.wait();
     let answers = answers?;
@@ -60,10 +60,13 @@ pub fn fetch(mut command: Command) -> Result<AccountReport, String> {
     Ok(parse(initialize, answers.get("get_usage")))
 }
 
-fn ask(child: &mut std::process::Child) -> Result<HashMap<String, Value>, String> {
+fn ask(
+    child: &mut std::process::Child,
+    requests: &[&str],
+) -> Result<HashMap<String, Value>, String> {
     let mut stdin = child.stdin.take().ok_or("no stdin")?;
     let stdout = child.stdout.take().ok_or("no stdout")?;
-    for subtype in REQUESTS {
+    for subtype in requests {
         let request = json!({
             "type": "control_request",
             "request_id": subtype,
@@ -83,7 +86,7 @@ fn ask(child: &mut std::process::Child) -> Result<HashMap<String, Value>, String
     let deadline = Instant::now() + TIMEOUT;
     let mut answers = HashMap::new();
     let mut seen = 0;
-    while seen < REQUESTS.len() {
+    while seen < requests.len() {
         let wait = deadline.saturating_duration_since(Instant::now());
         let Ok(line) = rx.recv_timeout(wait) else {
             break;
@@ -103,6 +106,133 @@ fn ask(child: &mut std::process::Child) -> Result<HashMap<String, Value>, String
         }
     }
     Ok(answers)
+}
+
+/// `command` must be the one a turn of the session would run, so that the same memory files,
+/// skills and servers are loaded. Nothing is written to the conversation.
+pub fn details(mut command: Command) -> Result<Details, String> {
+    command
+        .arg("--no-session-persistence")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("could not start the CLI: {e}"))?;
+    let answers = ask(
+        &mut child,
+        &["initialize", "get_context_usage", "mcp_status"],
+    );
+    let _ = child.kill();
+    let _ = child.wait();
+    let answers = answers?;
+    if !answers.contains_key("initialize") {
+        return Err("the CLI did not answer".into());
+    }
+    Ok(parse_details(&answers))
+}
+
+fn item(name: impl Into<String>, note: Option<String>, tokens: Option<u64>) -> Item {
+    Item {
+        name: name.into(),
+        note,
+        tokens,
+    }
+}
+
+/// The rows of `list`, named by the first key present.
+fn rows(list: &Value, names: &[&str], note: &str) -> Vec<Item> {
+    let Some(list) = list.as_array() else {
+        return Vec::new();
+    };
+    let mut rows: Vec<Item> = list
+        .iter()
+        .filter_map(|row| {
+            let name = names.iter().find_map(|k| row[*k].as_str())?;
+            let note = row[note].as_str().map(str::to_owned);
+            Some(item(name, note, row["tokens"].as_u64()))
+        })
+        .collect();
+    rows.sort_by_key(|r| std::cmp::Reverse(r.tokens));
+    rows
+}
+
+fn parse_details(answers: &HashMap<String, Value>) -> Details {
+    let null = Value::Null;
+    let get = |id: &str| answers.get(id).unwrap_or(&null);
+    let (initialize, usage) = (get("initialize"), get("get_context_usage"));
+    let context = usage["totalTokens"]
+        .as_u64()
+        .zip(usage["maxTokens"].as_u64())
+        .map(|(used, max)| Context {
+            used,
+            max,
+            parts: usage["categories"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|c| {
+                    let kind = c["kind"].as_str().filter(|k| *k != "used");
+                    let name = c["name"].as_str()?;
+                    Some(item(name, kind.map(str::to_owned), c["tokens"].as_u64()))
+                })
+                .collect(),
+        });
+
+    let account = &initialize["account"];
+    let mut facts = Vec::new();
+    for (label, value) in [
+        ("Context model", &usage["model"]),
+        ("CLI version", &initialize["claude_code_version"]),
+        ("Output style", &initialize["output_style"]),
+        ("Plan", &account["subscriptionType"]),
+        ("Signed in as", &account["email"]),
+        ("Organisation", &account["organization"]),
+    ] {
+        if let Some(value) = value.as_str().filter(|v| !v.is_empty()) {
+            facts.push(fact(label, value));
+        }
+    }
+    if let Some(at) = usage["autoCompactThreshold"].as_u64() {
+        facts.push(fact("Compacts itself at", format!("{at} tokens")));
+    }
+
+    let mcp = get("mcp_status");
+    let mut servers = rows(&mcp["mcpServers"], &["name"], "status");
+    if mcp["connectorsPending"] == true {
+        servers.push(item("Connectors", Some("still connecting".into()), None));
+    }
+    let groups = [
+        ("MCP servers", servers),
+        (
+            "MCP tools",
+            rows(&usage["mcpTools"], &["name"], "serverName"),
+        ),
+        (
+            "Memory files",
+            rows(&usage["memoryFiles"], &["path"], "type"),
+        ),
+        (
+            "Skills",
+            rows(&usage["skills"]["skillFrontmatter"], &["name"], "source"),
+        ),
+        (
+            "Custom agents",
+            rows(&usage["agents"], &["agentType", "name"], "source"),
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, items)| !items.is_empty())
+    .map(|(title, items)| Group {
+        title: title.into(),
+        items,
+    })
+    .collect();
+    Details {
+        context,
+        facts,
+        groups,
+    }
 }
 
 fn text(value: &Value) -> String {
@@ -301,5 +431,34 @@ mod tests {
         assert!(!report.commands.is_empty());
         let names: Vec<_> = report.unrecognised.iter().map(|f| &f.label).collect();
         println!("unrecognised: {names:?}");
+    }
+
+    #[test]
+    fn context_details_are_read_from_the_control_answers() {
+        let answers = HashMap::from([
+            (
+                "initialize".to_owned(),
+                json!({ "account": { "subscriptionType": "Pro" } }),
+            ),
+            (
+                "get_context_usage".to_owned(),
+                json!({
+                    "totalTokens": 60, "maxTokens": 100,
+                    "categories": [
+                        { "name": "Messages", "tokens": 50, "kind": "used" },
+                        { "name": "Free space", "tokens": 40, "kind": "free" },
+                    ],
+                    "memoryFiles": [{ "path": "/a/CLAUDE.md", "type": "Project", "tokens": 7 }],
+                }),
+            ),
+        ]);
+        let details = parse_details(&answers);
+        let context = details.context.unwrap();
+        assert_eq!((context.used, context.max), (60, 100));
+        assert_eq!(context.parts[0].note, None);
+        assert_eq!(context.parts[1].note.as_deref(), Some("free"));
+        assert_eq!(details.facts, [fact("Plan", "Pro")]);
+        assert_eq!(details.groups.len(), 1);
+        assert_eq!(details.groups[0].items[0].name, "/a/CLAUDE.md");
     }
 }

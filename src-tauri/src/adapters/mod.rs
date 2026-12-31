@@ -97,6 +97,37 @@ pub struct AccountReport {
     pub unrecognised: Vec<Fact>,
 }
 
+/// What one conversation holds, as the agent reports it. Shown without knowing which agent.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Details {
+    pub context: Option<Context>,
+    pub facts: Vec<Fact>,
+    pub groups: Vec<Group>,
+}
+
+/// How full the model's context window is.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Context {
+    pub used: u64,
+    pub max: u64,
+    /// What it is made of; the parts need not cover `used`.
+    pub parts: Vec<Item>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Group {
+    pub title: String,
+    pub items: Vec<Item>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Item {
+    pub name: String,
+    pub note: Option<String>,
+    pub tokens: Option<u64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Fact {
     pub label: String,
@@ -197,6 +228,10 @@ pub trait AgentAdapter: Send + Sync {
     }
     /// Blocking. `None` if the agent has nothing to report. Must not start a model turn.
     fn account(&self) -> Option<Result<AccountReport, String>> {
+        None
+    }
+    /// Blocking. What the conversation in `config.resume` holds. Must not start a model turn.
+    fn details(&self, _config: &LaunchConfig) -> Option<Result<Details, String>> {
         None
     }
     /// Blocking.

@@ -12,8 +12,8 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use super::{
-    claude_account, claude_history, AccountReport, AgentAdapter, Approval, Capabilities, Detection,
-    History, LaunchConfig, Output, TerminalSession, Translator,
+    claude_account, claude_history, AccountReport, AgentAdapter, Approval, Capabilities, Details,
+    Detection, History, LaunchConfig, Output, TerminalSession, Translator,
 };
 use crate::events::{AntroEvent, Decision, Role, ToolStatus};
 
@@ -155,6 +155,10 @@ impl AgentAdapter for ClaudeCodeAdapter {
 
     fn account(&self) -> Option<Result<AccountReport, String>> {
         Some(claude_account::fetch(self.base()))
+    }
+
+    fn details(&self, config: &LaunchConfig) -> Option<Result<Details, String>> {
+        Some(claude_account::details(self.command(config)))
     }
 
     fn for_account(&self, config_dir: &Path) -> Option<Arc<dyn AgentAdapter>> {

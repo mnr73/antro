@@ -21,7 +21,9 @@ use tokio::{
 
 use crate::{
     accounts::{self, Account},
-    adapters::{AgentAdapter, Approval, LaunchConfig, Output, TerminalSession, Translator},
+    adapters::{
+        AgentAdapter, Approval, Details, LaunchConfig, Output, TerminalSession, Translator,
+    },
     error::{Error, Result},
     events::{AntroEvent, Decision, EventBus, LogLevel, Role, SessionState, ToolStatus},
     permissions::{self, NewRequest},
@@ -228,6 +230,28 @@ impl SessionManager {
         self.ensure_idle(session_id).await?;
         self.stop_locked(session_id).await;
         session_repos::detach(&self.db, session_id, repo_path).await
+    }
+
+    /// What the agent reports about a session's conversation. Starts its CLI, so it takes a
+    /// few seconds.
+    pub async fn details(&self, session_id: &str) -> Result<Details> {
+        let session = sessions::get(&self.db, session_id).await?;
+        let adapter = self
+            .adapter_for(&session.agent, session.account_id.as_deref())
+            .await?;
+        let config = LaunchConfig {
+            cwd: session.cwd.into(),
+            model: session.model,
+            effort: session.effort,
+            approval: Approval::Ask,
+            resume: session.native_session_id,
+            add_dirs: session_repos::extra_dirs(&self.db, session_id).await?,
+        };
+        tokio::task::spawn_blocking(move || adapter.details(&config))
+            .await
+            .map_err(|e| Error::Invalid(format!("background task failed: {e}")))?
+            .ok_or_else(|| Error::Invalid("this agent reports no session details".into()))?
+            .map_err(Error::Invalid)
     }
 
     pub async fn terminal_sessions(&self) -> Result<Vec<TerminalEntry>> {

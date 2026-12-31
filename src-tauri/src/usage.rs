@@ -77,6 +77,31 @@ pub async fn summary(db: &SqlitePool, agent: &str, account: Option<&str>) -> Res
     })
 }
 
+/// What Antro itself counted for one session.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionTotals {
+    pub tokens_in: i64,
+    pub tokens_out: i64,
+    pub cost: Option<f64>,
+    pub messages: i64,
+    pub tool_calls: i64,
+}
+
+pub async fn session(db: &SqlitePool, session_id: &str) -> Result<SessionTotals> {
+    Ok(sqlx::query_as(
+        "SELECT COALESCE(SUM(tokens_in), 0) AS tokens_in,
+                COALESCE(SUM(tokens_out), 0) AS tokens_out,
+                SUM(cost) AS cost,
+                (SELECT COUNT(*) FROM messages WHERE session_id = ?1) AS messages,
+                (SELECT COUNT(*) FROM tool_calls WHERE session_id = ?1) AS tool_calls
+         FROM usage_records WHERE session_id = ?1",
+    )
+    .bind(session_id.to_owned())
+    .fetch_one(db)
+    .await?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

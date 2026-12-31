@@ -13,7 +13,7 @@ use std::{
 use serde_json::{json, Value};
 
 use super::{
-    opencode_usage, AccountReport, AgentAdapter, Approval, Capabilities, Detection, Fact,
+    opencode_usage, AccountReport, AgentAdapter, Approval, Capabilities, Details, Detection, Fact,
     LaunchConfig, NamedItem, Output, SlashCommand, Translator,
 };
 use crate::events::{AntroEvent, Decision, Role, ToolStatus};
@@ -163,6 +163,13 @@ impl AgentAdapter for OpenCodeAdapter {
             command.env("OPENCODE_CONFIG_CONTENT", ASK);
         }
         command
+    }
+
+    fn details(&self, config: &LaunchConfig) -> Option<Result<Details, String>> {
+        Some(match &config.resume {
+            Some(id) => opencode_usage::details(self.program.as_os_str(), &config.cwd, id),
+            None => Ok(Details::default()),
+        })
     }
 
     fn translator(&self, session_id: &str, config: &LaunchConfig) -> Box<dyn Translator> {
