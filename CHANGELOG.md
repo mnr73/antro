@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0
+
 - Skills moved to the top right of a session, with an option to send the skill folders along with
   a message
 - Codex CLI 0.180.0+ as a third agent: chat, approvals, attached folders, models and limits

@@ -1,7 +1,7 @@
 {
     "name": "antro",
     "private": true,
-    "version": "0.1.0",
+    "version": "0.2.0",
     "description": "A unified desktop workspace for AI coding agents — chat-first, not terminal-first.",
     "license": "MIT",
     "author": "mnrTech",

@@ -1,6 +1,6 @@
 [package]
 name = "antro"
-version = "0.1.0"
+version = "0.2.0"
 description = "A unified desktop workspace for AI coding agents"
 authors = ["mnrTech"]
 license = "MIT"
