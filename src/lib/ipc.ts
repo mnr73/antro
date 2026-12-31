@@ -9,6 +9,7 @@ import type {
     AccountReport,
     AgentInfo,
     Entry,
+    Login,
     NewSession,
     PathInfo,
     PermissionRecord,
@@ -43,15 +44,28 @@ export const ipc = {
     inspectPath: (path: string) => call<PathInfo>("inspect_path", { path }),
     listSessions: () => call<Session[]>("list_sessions"),
     listAgents: () => call<AgentInfo[]>("list_agents"),
-    agentAccount: (agent: string) => call<AccountReport>("agent_account", { agent }),
-    agentUsage: (agent: string) => call<UsageSummary>("agent_usage", { agent }),
+    agentAccount: (agent: string, accountId: string | null) =>
+        call<AccountReport>("agent_account", { agent, accountId }),
+    agentUsage: (agent: string, accountId: string | null) =>
+        call<UsageSummary>("agent_usage", { agent, accountId }),
+    listAccounts: () => call<Login[]>("list_accounts"),
+    addAccount: (agent: string, name: string, configDir: string) =>
+        call<Login>("add_account", { agent, name, configDir }),
+    removeAccount: (id: string) => call<void>("remove_account", { id }),
+    accountSignedIn: (id: string) => call<boolean | null>("account_signed_in", { id }),
     createSession: (input: NewSession) => call<Session>("create_session", { input }),
     terminalSessions: () => call<TerminalSession[]>("terminal_sessions"),
     importSession: (agent: string, nativeId: string) =>
         call<Session>("import_session", { agent, nativeId }),
     restartCore: () => call<void>("shutdown"),
-    configureSession: (sessionId: string, model: string | null, effort: string | null) =>
-        call<void>("configure_session", { sessionId, model, effort }),
+    configureSession: (
+        sessionId: string,
+        model: string | null,
+        effort: string | null,
+        approval: string | null,
+    ) => call<void>("configure_session", { sessionId, model, effort, approval }),
+    renameSession: (sessionId: string, title: string) =>
+        call<void>("rename_session", { sessionId, title }),
     sendMessage: (sessionId: string, text: string) =>
         call<void>("send_message", { sessionId, text }),
     stopSession: (sessionId: string) => call<void>("stop_session", { sessionId }),

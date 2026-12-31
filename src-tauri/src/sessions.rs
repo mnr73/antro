@@ -19,6 +19,9 @@ pub struct Session {
     pub agent: String,
     pub model: Option<String>,
     pub effort: Option<String>,
+    pub approval: String,
+    /// `None` for the agent's default sign-in. Fixed for the life of the session.
+    pub account_id: Option<String>,
     pub native_session_id: Option<String>,
     pub state: String,
     pub cwd: String,
@@ -35,10 +38,12 @@ pub struct NewSession {
     pub model: Option<String>,
     #[serde(default)]
     pub effort: Option<String>,
+    #[serde(default)]
+    pub account_id: Option<String>,
 }
 
 const SELECT: &str = "SELECT s.id, s.project_id, p.name AS project_name, s.title, s.agent,
-        s.model, s.effort, s.native_session_id, s.state, s.cwd, s.created_at, s.last_activity_at
+        s.model, s.effort, s.approval, s.account_id, s.native_session_id, s.state, s.cwd, s.created_at, s.last_activity_at
     FROM sessions s JOIN projects p ON p.id = s.project_id";
 
 pub async fn list(db: &SqlitePool) -> Result<Vec<Session>> {
@@ -72,8 +77,8 @@ pub async fn create(db: &SqlitePool, new: NewSession) -> Result<Session> {
     let id = uuid::Uuid::new_v4().to_string();
     let mut tx = db.begin().await?;
     sqlx::query(
-        "INSERT INTO sessions (id, project_id, title, agent, model, cwd, created_at, last_activity_at, effort)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8)",
+        "INSERT INTO sessions (id, project_id, title, agent, model, cwd, created_at, last_activity_at, effort, account_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, ?8, ?9)",
     )
     .bind(id.clone())
     .bind(new.project_id)
@@ -83,6 +88,7 @@ pub async fn create(db: &SqlitePool, new: NewSession) -> Result<Session> {
     .bind(cwd.clone())
     .bind(now_ms())
     .bind(effort)
+    .bind(choice(new.account_id))
     .execute(&mut *tx)
     .await?;
     sqlx::query(
@@ -154,6 +160,31 @@ pub async fn configure(
         .bind(choice(effort))
         .execute(db)
         .await?;
+    Ok(())
+}
+
+pub async fn set_approval(db: &SqlitePool, id: &str, approval: &str) -> Result<()> {
+    sqlx::query("UPDATE sessions SET approval = ?2 WHERE id = ?1")
+        .bind(id.to_owned())
+        .bind(approval.to_owned())
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub async fn rename(db: &SqlitePool, id: &str, title: &str) -> Result<()> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err(Error::Invalid("a session needs a title".into()));
+    }
+    let done = sqlx::query("UPDATE sessions SET title = ?2 WHERE id = ?1")
+        .bind(id.to_owned())
+        .bind(title.chars().take(200).collect::<String>())
+        .execute(db)
+        .await?;
+    if done.rows_affected() == 0 {
+        return Err(Error::NotFound);
+    }
     Ok(())
 }
 

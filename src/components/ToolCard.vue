@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import hljs from "highlight.js/lib/common";
 import { computed } from "vue";
 import Denied from "~icons/lucide/ban";
 import Ok from "~icons/lucide/check";
@@ -6,7 +7,12 @@ import Running from "~icons/lucide/loader-circle";
 import Stopped from "~icons/lucide/square";
 import Failed from "~icons/lucide/x";
 
+import { formatCommand, formatTimeout } from "@/lib/command";
+import { textDirection } from "@/lib/direction";
+import { revealControls } from "@/lib/format";
 import type { Entry } from "@/types/models";
+
+import CopyButton from "./CopyButton.vue";
 
 const props = defineProps<{ tool: Extract<Entry, { kind: "tool" }> }>();
 
@@ -17,6 +23,32 @@ const target = computed(() => {
         .map((key) => input[key])
         .find((v) => typeof v === "string");
     return (value as string | undefined) ?? "";
+});
+
+/** As it ran, not as reformatted for display. */
+const command = computed(() => {
+    const value = (props.tool.input as Record<string, unknown> | null)?.command;
+    return typeof value === "string" ? value : "";
+});
+
+const detail = computed(() => {
+    const input = (props.tool.input ?? {}) as Record<string, unknown>;
+    const { command, description, timeout, ...rest } = input;
+    return {
+        description: typeof description === "string" ? revealControls(description) : "",
+        timeout: typeof timeout === "number" ? formatTimeout(timeout) : "",
+        // highlight.js escapes its input, so the result is safe to insert.
+        command:
+            typeof command === "string"
+                ? hljs.highlight(formatCommand(revealControls(command)), { language: "bash" }).value
+                : "",
+        fields: Object.entries(rest).map(([name, value]) => ({
+            name: name.replaceAll("_", " "),
+            value: revealControls(
+                typeof value === "string" ? value : JSON.stringify(value, null, 2),
+            ),
+        })),
+    };
 });
 
 const STATUS = {
@@ -42,14 +74,49 @@ const STATUS = {
             </span>
             <span class="text-faint text-[12px]">{{ STATUS[tool.status].label }}</span>
         </summary>
-        <div class="border-line bg-code border-t px-3 py-2 font-mono text-[12px]" dir="ltr">
-            <pre class="text-mut max-h-40 overflow-auto whitespace-pre-wrap">{{
-                JSON.stringify(tool.input, null, 2)
-            }}</pre>
-            <pre
-                v-if="tool.output"
-                class="border-line mt-2 max-h-72 overflow-auto border-t pt-2 whitespace-pre-wrap"
-                >{{ tool.output }}</pre>
+        <div class="border-line border-t text-[12px]">
+            <div
+                v-if="detail.description || detail.timeout"
+                class="flex items-start gap-3 px-3 py-2"
+            >
+                <p class="text-ink min-w-0 flex-1" :dir="textDirection(detail.description)">
+                    {{ detail.description }}
+                </p>
+                <span
+                    v-if="detail.timeout"
+                    class="border-line text-mut shrink-0 rounded-full border px-2 font-mono"
+                >
+                    timeout {{ detail.timeout }}
+                </span>
+            </div>
+            <div class="bg-code font-mono" dir="ltr">
+                <pre
+                    v-if="detail.command"
+                    class="text-body max-h-60 overflow-auto px-3 py-2 break-words whitespace-pre-wrap"
+                    v-html="detail.command"
+                />
+                <dl v-if="detail.fields.length" class="px-3 py-2">
+                    <div v-for="field in detail.fields" :key="field.name" class="py-0.5">
+                        <dt class="text-faint">{{ field.name }}</dt>
+                        <dd
+                            class="text-body max-h-40 overflow-auto break-words whitespace-pre-wrap"
+                        >
+                            {{ field.value }}
+                        </dd>
+                    </div>
+                </dl>
+                <pre
+                    v-if="tool.output"
+                    class="border-line text-mut max-h-72 overflow-auto border-t px-3 py-2 whitespace-pre-wrap"
+                    >{{ tool.output }}</pre>
+                <div
+                    v-if="tool.output || command"
+                    class="border-line flex flex-wrap gap-2 border-t px-2 py-1"
+                >
+                    <CopyButton v-if="command" :text="command" label="Copy command" />
+                    <CopyButton v-if="tool.output" :text="tool.output" label="Copy output" />
+                </div>
+            </div>
         </div>
     </details>
 </template>

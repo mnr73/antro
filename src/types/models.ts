@@ -10,11 +10,18 @@ export interface Project {
     instructions: string;
     createdAt: number;
     updatedAt: number;
+    accountId?: string | null;
 }
 
 export type ProjectInput = Pick<
     Project,
-    "name" | "description" | "path" | "preferredAgent" | "preferredModel" | "instructions"
+    | "name"
+    | "description"
+    | "path"
+    | "preferredAgent"
+    | "preferredModel"
+    | "instructions"
+    | "accountId"
 >;
 
 export interface GitInfo {
@@ -29,6 +36,8 @@ export interface PathInfo {
     instructionFiles: string[];
 }
 
+export type Approval = "ask" | "edits" | "auto" | "all";
+
 export interface Session {
     id: string;
     projectId: string;
@@ -38,11 +47,14 @@ export interface Session {
     model: string | null;
     /** Missing while an older core is still running. */
     effort?: string | null;
+    /** Missing while an older core is still running. */
+    approval?: Approval;
     nativeSessionId: string | null;
     state: SessionState;
     cwd: string;
     createdAt: number;
     lastActivityAt: number;
+    accountId?: string | null;
 }
 
 export interface NewSession {
@@ -51,6 +63,7 @@ export interface NewSession {
     title: string;
     model: string | null;
     effort?: string | null;
+    accountId?: string | null;
 }
 
 export interface AgentInfo {
@@ -62,6 +75,8 @@ export interface AgentInfo {
         modelSelection: boolean;
         permissions: boolean;
         multiDir: boolean;
+        approvals?: Approval[];
+        accounts?: boolean;
         account: boolean;
     };
     detection: {
@@ -155,4 +170,13 @@ export interface TerminalSession {
     title: string;
     cwd: string;
     updatedAt: number;
+    accountId?: string | null;
+}
+
+/** An extra sign-in of an agent, kept in its own config folder. */
+export interface Login {
+    id: string;
+    agent: string;
+    name: string;
+    configDir: string;
 }

@@ -5,6 +5,7 @@ import Button from "@/components/ui/Button.vue";
 import { AGENT_IDS, agentIdentity } from "@/lib/agents";
 import { folderName } from "@/lib/format";
 import { errorMessage, ipc, pickFolder } from "@/lib/ipc";
+import { useLoginsStore } from "@/stores/logins";
 import { useProjectsStore } from "@/stores/projects";
 import { useSessionsStore } from "@/stores/sessions";
 import { useUiStore } from "@/stores/ui";
@@ -12,6 +13,7 @@ import type { PathInfo, ProjectInput } from "@/types/models";
 
 const ui = useUiStore();
 const store = useProjectsStore();
+const logins = useLoginsStore();
 const dialog = useTemplateRef("dialog");
 
 const empty: ProjectInput = {
@@ -20,6 +22,7 @@ const empty: ProjectInput = {
     path: "",
     preferredAgent: null,
     preferredModel: null,
+    accountId: null,
     instructions: "",
 };
 const form = reactive<ProjectInput>({ ...empty });
@@ -41,12 +44,14 @@ watch(
             path: source.path,
             preferredAgent: source.preferredAgent,
             preferredModel: source.preferredModel,
+            accountId: source.accountId ?? null,
             instructions: source.instructions,
         });
         info.value = null;
         error.value = null;
         confirmingDelete.value = false;
         dialog.value?.showModal();
+        void logins.load();
         void inspect();
     },
 );
@@ -155,6 +160,15 @@ const field =
                     <input v-model="form.preferredModel" :class="field" />
                 </label>
             </div>
+            <label v-if="logins.logins.length" class="text-mut flex flex-col gap-1.5">
+                Account for this project
+                <select v-model="form.accountId" :class="field">
+                    <option :value="null">Default account</option>
+                    <option v-for="l in logins.logins" :key="l.id" :value="l.id">
+                        {{ l.name }} ({{ agentIdentity(l.agent).name }})
+                    </option>
+                </select>
+            </label>
             <label class="text-mut flex flex-col gap-1.5">
                 Project instructions
                 <textarea v-model="form.instructions" rows="3" dir="auto" :class="field" />

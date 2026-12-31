@@ -53,6 +53,8 @@ pub enum Decision {
     Allow,
     /// Allow, and stop asking for the same thing until the agent process ends.
     AllowSession,
+    /// Antro allowed it unasked, because the session is set to approve everything.
+    AllowAuto,
     Reject,
     /// Nobody decided: the agent withdrew the request or was stopped.
     Cancelled,

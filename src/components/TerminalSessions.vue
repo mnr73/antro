@@ -6,6 +6,7 @@ import { agentIdentity } from "@/lib/agents";
 import { textDirection } from "@/lib/direction";
 import { relativeTime } from "@/lib/format";
 import { errorMessage, ipc } from "@/lib/ipc";
+import { useLoginsStore } from "@/stores/logins";
 import { useProjectsStore } from "@/stores/projects";
 import { useSessionsStore } from "@/stores/sessions";
 import { useUiStore } from "@/stores/ui";
@@ -14,6 +15,7 @@ import type { TerminalSession } from "@/types/models";
 const sessions = useSessionsStore();
 const projects = useProjectsStore();
 const ui = useUiStore();
+const logins = useLoginsStore();
 const found = ref<TerminalSession[]>([]);
 const error = ref<string | null>(null);
 const loading = ref(true);
@@ -87,7 +89,12 @@ async function open(item: TerminalSession) {
                     <p class="text-ink truncate">
                         <bdi :dir="textDirection(item.title)">{{ item.title }}</bdi>
                     </p>
-                    <p class="text-mut truncate font-mono text-[12px]">{{ item.cwd }}</p>
+                    <p class="text-mut truncate font-mono text-[12px]">
+                        {{ item.cwd }}
+                        <span v-if="logins.label(item.agent, item.accountId)">
+                            · {{ logins.label(item.agent, item.accountId) }}
+                        </span>
+                    </p>
                 </div>
                 <span class="text-faint font-mono text-[12px]">
                     {{ relativeTime(item.updatedAt) }}

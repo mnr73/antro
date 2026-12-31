@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 
+import AccountBar from "@/components/AccountBar.vue";
 import UsageMeter from "@/components/UsageMeter.vue";
 import Button from "@/components/ui/Button.vue";
 import { compactNumber, relativeTime } from "@/lib/format";
 import { useAccountStore } from "@/stores/account";
+import { useLoginsStore } from "@/stores/logins";
 import type { AgentInfo } from "@/types/models";
 
 const props = defineProps<{ agent: AgentInfo }>();
 const store = useAccountStore();
-const account = computed(() => store.entry(props.agent.id));
+const login = ref<string | null>(null);
+const account = computed(() => store.entry(props.agent.id, login.value));
 const report = computed(() => account.value.report);
 
 const periods = computed(() => {
@@ -24,16 +27,21 @@ const periods = computed(() => {
 });
 
 function refresh(force: boolean) {
-    void store.loadUsage(props.agent.id);
+    void store.loadUsage(props.agent.id, login.value);
     if (props.agent.capabilities.account && props.agent.detection.installed) {
-        void store.load(props.agent.id, { force });
+        void store.load(props.agent.id, login.value, { force });
     }
 }
-onMounted(() => refresh(false));
+onMounted(() => {
+    void useLoginsStore().load();
+    refresh(false);
+});
+watch(login, () => refresh(false));
 </script>
 
 <template>
     <div class="flex flex-col gap-6 px-5 py-5">
+        <AccountBar v-if="agent.capabilities.accounts" v-model="login" :agent="agent.id" />
         <div class="flex items-center gap-3">
             <p class="text-faint text-[12px]" aria-live="polite">
                 <template v-if="account.loading">Asking the CLI…</template>

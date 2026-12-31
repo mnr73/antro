@@ -13,8 +13,8 @@ use std::{
 use serde_json::{json, Value};
 
 use super::{
-    AccountReport, AgentAdapter, Capabilities, Detection, Fact, LaunchConfig, NamedItem, Output,
-    SlashCommand, Translator,
+    opencode_usage, AccountReport, AgentAdapter, Approval, Capabilities, Detection, Fact,
+    LaunchConfig, NamedItem, Output, SlashCommand, Translator,
 };
 use crate::events::{AntroEvent, Decision, Role, ToolStatus};
 
@@ -123,6 +123,9 @@ impl AgentAdapter for OpenCodeAdapter {
             model_selection: true,
             permissions: true,
             multi_dir: false,
+            accounts: false,
+            // It has nothing between asking and not asking.
+            approvals: &[Approval::Ask, Approval::All],
             account: true,
         }
     }
@@ -143,7 +146,11 @@ impl AgentAdapter for OpenCodeAdapter {
     }
 
     fn account(&self) -> Option<Result<AccountReport, String>> {
-        Some(report(Command::new(&self.program)))
+        Some(report(Command::new(&self.program)).map(|mut report| {
+            report.meters = opencode_usage::meters(&self.program);
+            report.facts.extend(opencode_usage::totals(&self.program));
+            report
+        }))
     }
 
     fn command(&self, config: &LaunchConfig) -> Command {
@@ -635,11 +642,11 @@ impl Translator for Acp {
     fn answer(&mut self, request_id: &str, decision: Decision) -> Option<String> {
         let (rpc, options) = self.asked.remove(request_id)?;
         let kind = match decision {
-            Decision::Allow | Decision::AllowSession => Some("allow_once"),
+            Decision::Allow | Decision::AllowSession | Decision::AllowAuto => Some("allow_once"),
             Decision::Reject => Some("reject_once"),
             Decision::Cancelled => None,
         };
-        if decision != Decision::Allow && decision != Decision::AllowSession {
+        if matches!(decision, Decision::Reject | Decision::Cancelled) {
             self.rejected.insert(request_id.to_owned());
         }
         let chosen = kind.and_then(|kind| {
@@ -668,6 +675,7 @@ mod tests {
             cwd: "/work".into(),
             model: Some("opencode/deepseek-v4.1-flash-free".into()),
             effort: None,
+            approval: Approval::Ask,
             resume: resume.map(str::to_owned),
         }
     }
@@ -753,6 +761,12 @@ mod tests {
     fn live_opencode_report() {
         let report = OpenCodeAdapter::default().account().unwrap().unwrap();
         assert!(report.models.len() > 1 && !report.commands.is_empty());
+        for meter in &report.meters {
+            println!(
+                "meter {} {}% {:?}",
+                meter.label, meter.percent, meter.resets_at
+            );
+        }
         println!(
             "default {}; {} models, {} commands",
             report.facts[0].value,

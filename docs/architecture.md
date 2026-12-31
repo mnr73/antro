@@ -174,8 +174,17 @@ window's local storage. A closed window makes no sound.
 Driven over ACP (`opencode acp`). The adapter's translator does the handshake, queues the first
 prompt and resumes with `session/resume`. OpenCode allows shell and edits by default, so Antro asks
 for `edit` and `bash` to prompt unless the user has permission rules of their own, which are then
-left alone. "Always allow" is not offered: it may outlive the session. Not yet read: OpenCode's
-terminal sessions, plan limits, and the plan mode.
+left alone. "Always allow" is not offered: it may outlive the session. Go plan limits come from
+`opencode api GET /api/experimental/usage/limits` and totals from `opencode stats --json`. Not yet
+read: OpenCode's terminal sessions and the plan mode.
+
+### Accounts
+
+An agent with the `accounts` capability can be signed in more than once: each extra account is a
+config folder, passed to Claude Code as `CLAUDE_CONFIG_DIR` (with inherited API key and endpoint
+variables removed). The default sign-in gets no variable. A session keeps its account for life, so
+one workspace's conversation never continues under another. Projects have a default account.
+Sign-in is done with the official CLI in a terminal (ADR 0003).
 
 ### Terminal sessions
 

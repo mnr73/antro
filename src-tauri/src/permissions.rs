@@ -29,6 +29,7 @@ fn decision_name(decision: Decision) -> &'static str {
     match decision {
         Decision::Allow => "allow",
         Decision::AllowSession => "allow_session",
+        Decision::AllowAuto => "allow_auto",
         Decision::Reject => "reject",
         Decision::Cancelled => "cancelled",
     }

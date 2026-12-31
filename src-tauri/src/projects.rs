@@ -17,6 +17,7 @@ pub struct Project {
     pub path: String,
     pub preferred_agent: Option<String>,
     pub preferred_model: Option<String>,
+    pub account_id: Option<String>,
     pub instructions: String,
     pub created_at: i64,
     pub updated_at: i64,
@@ -31,6 +32,8 @@ pub struct ProjectInput {
     pub path: String,
     pub preferred_agent: Option<String>,
     pub preferred_model: Option<String>,
+    #[serde(default)]
+    pub account_id: Option<String>,
     #[serde(default)]
     pub instructions: String,
 }
@@ -58,6 +61,7 @@ impl ProjectInput {
         let blank_to_none = |v: Option<String>| v.filter(|s| !s.trim().is_empty());
         self.preferred_agent = blank_to_none(self.preferred_agent);
         self.preferred_model = blank_to_none(self.preferred_model);
+        self.account_id = blank_to_none(self.account_id);
         Ok(self)
     }
 }
@@ -82,8 +86,8 @@ pub async fn create(db: &SqlitePool, input: ProjectInput) -> Result<Project> {
     let now = now_ms();
     sqlx::query_as(
         "INSERT INTO projects (id, name, description, path, preferred_agent, preferred_model,
-             instructions, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8) RETURNING *",
+             instructions, created_at, updated_at, account_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9) RETURNING *",
     )
     .bind(uuid::Uuid::new_v4().to_string())
     .bind(input.name)
@@ -93,6 +97,7 @@ pub async fn create(db: &SqlitePool, input: ProjectInput) -> Result<Project> {
     .bind(input.preferred_model)
     .bind(input.instructions)
     .bind(now)
+    .bind(input.account_id)
     .fetch_one(db)
     .await
     .map_err(map_unique)
@@ -102,7 +107,7 @@ pub async fn update(db: &SqlitePool, id: &str, input: ProjectInput) -> Result<Pr
     let input = input.validated()?;
     sqlx::query_as(
         "UPDATE projects SET name = ?2, description = ?3, path = ?4, preferred_agent = ?5,
-             preferred_model = ?6, instructions = ?7, updated_at = ?8
+             preferred_model = ?6, instructions = ?7, updated_at = ?8, account_id = ?9
          WHERE id = ?1 RETURNING *",
     )
     .bind(id)
@@ -113,6 +118,7 @@ pub async fn update(db: &SqlitePool, id: &str, input: ProjectInput) -> Result<Pr
     .bind(input.preferred_model)
     .bind(input.instructions)
     .bind(now_ms())
+    .bind(input.account_id)
     .fetch_optional(db)
     .await
     .map_err(map_unique)?
@@ -129,6 +135,7 @@ pub async fn for_folder(db: &SqlitePool, folder: &str) -> Result<Project> {
         path: folder.to_owned(),
         preferred_agent: None,
         preferred_model: None,
+        account_id: None,
         instructions: String::new(),
     }
     .validated()?;
@@ -163,6 +170,7 @@ mod tests {
             path: path.to_str().unwrap().into(),
             preferred_agent: Some("  ".into()),
             preferred_model: None,
+            account_id: None,
             instructions: String::new(),
         }
     }

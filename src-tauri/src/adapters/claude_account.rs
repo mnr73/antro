@@ -116,7 +116,7 @@ fn fact(label: &str, value: impl Into<String>) -> Fact {
     }
 }
 
-fn severity(percent: f64) -> String {
+pub(super) fn severity(percent: f64) -> String {
     match percent {
         p if p >= 90.0 => "critical",
         p if p >= 75.0 => "warning",

@@ -28,6 +28,7 @@ pub async fn record(
     db: &SqlitePool,
     session_id: &str,
     agent: &str,
+    account: Option<&str>,
     tokens_in: u64,
     tokens_out: u64,
     cost: Option<f64>,
@@ -37,8 +38,8 @@ pub async fn record(
         return Ok(());
     }
     sqlx::query(
-        "INSERT INTO usage_records (session_id, agent, tokens_in, tokens_out, cost, recorded_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO usage_records (session_id, agent, tokens_in, tokens_out, cost, recorded_at, account_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
     )
     .bind(session_id.to_owned())
     .bind(agent.to_owned())
@@ -46,31 +47,33 @@ pub async fn record(
     .bind(i64::try_from(tokens_out).unwrap_or(i64::MAX))
     .bind(cost)
     .bind(now_ms())
+    .bind(account.map(str::to_owned))
     .execute(db)
     .await?;
     Ok(())
 }
 
-async fn since(db: &SqlitePool, agent: &str, from: i64) -> Result<Totals> {
+async fn since(db: &SqlitePool, agent: &str, account: Option<&str>, from: i64) -> Result<Totals> {
     Ok(sqlx::query_as(
         "SELECT COUNT(*) AS turns,
                 COALESCE(SUM(tokens_in), 0) AS tokens_in,
                 COALESCE(SUM(tokens_out), 0) AS tokens_out,
                 TOTAL(cost) AS cost
-         FROM usage_records WHERE agent = ?1 AND recorded_at >= ?2",
+         FROM usage_records WHERE agent = ?1 AND recorded_at >= ?2 AND account_id IS ?3",
     )
     .bind(agent.to_owned())
     .bind(from)
+    .bind(account.map(str::to_owned))
     .fetch_one(db)
     .await?)
 }
 
-pub async fn summary(db: &SqlitePool, agent: &str) -> Result<UsageSummary> {
+pub async fn summary(db: &SqlitePool, agent: &str, account: Option<&str>) -> Result<UsageSummary> {
     let now = now_ms();
     Ok(UsageSummary {
-        last_day: since(db, agent, now - DAY_MS).await?,
-        last_week: since(db, agent, now - 7 * DAY_MS).await?,
-        all_time: since(db, agent, 0).await?,
+        last_day: since(db, agent, account, now - DAY_MS).await?,
+        last_week: since(db, agent, account, now - 7 * DAY_MS).await?,
+        all_time: since(db, agent, account, 0).await?,
     })
 }
 
@@ -82,13 +85,19 @@ mod tests {
     async fn sums_per_agent_and_skips_empty_turns() {
         let dir = tempfile::tempdir().unwrap();
         let pool = crate::db::open(&dir.path().join("antro.db")).await.unwrap();
-        record(&pool, "s", "claude", 10, 2, Some(0.5))
+        record(&pool, "s", "claude", None, 10, 2, Some(0.5))
             .await
             .unwrap();
-        record(&pool, "s", "claude", 5, 1, None).await.unwrap();
-        record(&pool, "s", "claude", 0, 0, Some(0.0)).await.unwrap();
-        record(&pool, "s", "other", 100, 1, None).await.unwrap();
-        let totals = summary(&pool, "claude").await.unwrap().last_day;
+        record(&pool, "s", "claude", None, 5, 1, None)
+            .await
+            .unwrap();
+        record(&pool, "s", "claude", None, 0, 0, Some(0.0))
+            .await
+            .unwrap();
+        record(&pool, "s", "other", None, 100, 1, None)
+            .await
+            .unwrap();
+        let totals = summary(&pool, "claude", None).await.unwrap().last_day;
         assert_eq!(
             (totals.turns, totals.tokens_in, totals.tokens_out),
             (2, 15, 3)

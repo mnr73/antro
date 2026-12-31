@@ -7,6 +7,7 @@ pub mod claude;
 mod claude_account;
 mod claude_history;
 pub mod opencode;
+mod opencode_usage;
 
 use std::{path::PathBuf, process::Command};
 
@@ -34,6 +35,33 @@ pub struct History {
     pub terminal_mark: Option<String>,
 }
 
+/// Which actions run without asking the user.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Approval {
+    #[default]
+    Ask,
+    /// File edits run; other actions are asked about.
+    Edits,
+    /// The agent's own judgement decides what is risky.
+    Auto,
+    /// Antro allows whatever the agent asks for.
+    All,
+}
+
+impl Approval {
+    pub const ALL: [Self; 4] = [Self::Ask, Self::Edits, Self::Auto, Self::All];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ask => "ask",
+            Self::Edits => "edits",
+            Self::Auto => "auto",
+            Self::All => "all",
+        }
+    }
+}
+
 /// What the UI may offer for this agent.
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,6 +72,9 @@ pub struct Capabilities {
     /// Antro can answer the agent's permission prompts.
     pub permissions: bool,
     pub multi_dir: bool,
+    /// Can be signed in more than once, one config folder per account.
+    pub accounts: bool,
+    pub approvals: &'static [Approval],
     /// Has an account report (plan limits, models, commands).
     pub account: bool,
 }
@@ -115,6 +146,7 @@ pub struct LaunchConfig {
     pub cwd: PathBuf,
     pub model: Option<String>,
     pub effort: Option<String>,
+    pub approval: Approval,
     pub resume: Option<String>,
 }
 
@@ -150,6 +182,17 @@ pub trait AgentAdapter: Send + Sync {
     fn capabilities(&self) -> Capabilities;
     /// Blocking: runs the CLI.
     fn detect(&self) -> Detection;
+    /// The same agent signed in from `config_dir`. `None` if it has one sign-in only.
+    fn for_account(
+        &self,
+        _config_dir: &std::path::Path,
+    ) -> Option<std::sync::Arc<dyn AgentAdapter>> {
+        None
+    }
+    /// Where the default sign-in and its history live.
+    fn default_config_dir(&self) -> Option<PathBuf> {
+        None
+    }
     /// Blocking. `None` if the agent has nothing to report. Must not start a model turn.
     fn account(&self) -> Option<Result<AccountReport, String>> {
         None

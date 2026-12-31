@@ -7,22 +7,22 @@ import { useAccountStore } from "@/stores/account";
 import { useAgentsStore } from "@/stores/agents";
 import { useUiStore } from "@/stores/ui";
 
-const props = defineProps<{ agent: string; busy: boolean }>();
+const props = defineProps<{ agent: string; login: string | null; busy: boolean }>();
 const account = useAccountStore();
 const agents = useAgentsStore();
 const ui = useUiStore();
-const badges = computed(() => usageBadges(account.entry(props.agent).report));
+const badges = computed(() => usageBadges(account.entry(props.agent, props.login).report));
 
 /** Asking costs no tokens, but it does start the CLI, so not too often. */
 function refresh(maxAge: number) {
     if (agents.byId(props.agent)?.capabilities.account !== true) return;
-    const stale = Date.now() - (account.entry(props.agent).fetchedAt ?? 0) > maxAge;
-    if (stale) void account.load(props.agent, { force: true });
+    const stale = Date.now() - (account.entry(props.agent, props.login).fetchedAt ?? 0) > maxAge;
+    if (stale) void account.load(props.agent, props.login, { force: true });
 }
 
 const visibility = useDocumentVisibility();
 watch(
-    () => [props.agent, agents.byId(props.agent)],
+    () => [props.agent, props.login, agents.byId(props.agent)],
     () => refresh(5 * 60_000),
     { immediate: true },
 );

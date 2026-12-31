@@ -4,8 +4,10 @@ import { computed, nextTick, reactive, ref, useTemplateRef, watch } from "vue";
 
 import ApprovalCard from "@/components/ApprovalCard.vue";
 import ChatMinimap from "@/components/ChatMinimap.vue";
+import CopyButton from "@/components/CopyButton.vue";
 import ModelPicker from "@/components/ModelPicker.vue";
 import StatusPill from "@/components/StatusPill.vue";
+import TitleInput from "@/components/TitleInput.vue";
 import ToolCard from "@/components/ToolCard.vue";
 import UsageBadges from "@/components/UsageBadges.vue";
 import Button from "@/components/ui/Button.vue";
@@ -16,9 +18,11 @@ import { renderMarkdown } from "@/lib/markdown";
 import { useAccountStore } from "@/stores/account";
 import { useAgentsStore } from "@/stores/agents";
 import { useChatStore } from "@/stores/chat";
+import { useLoginsStore } from "@/stores/logins";
 import { usePermissionsStore } from "@/stores/permissions";
 import { useSessionsStore } from "@/stores/sessions";
 import { useUiStore } from "@/stores/ui";
+import type { Approval } from "@/types/models";
 
 const ui = useUiStore();
 const sessions = useSessionsStore();
@@ -45,6 +49,7 @@ const draft = computed({
 const confirmingDelete = ref(false);
 
 const account = useAccountStore();
+const logins = useLoginsStore();
 const highlighted = ref(0);
 const dismissed = ref(false);
 /** The command name being typed, or `null` when the menu should stay closed. */
@@ -52,7 +57,8 @@ const typed = computed(() => /^\/([\w:-]*)$/.exec(draft.value)?.[1] ?? null);
 const commands = computed(() => {
     const needle = typed.value;
     if (needle === null || dismissed.value || !session.value) return [];
-    const all = account.entry(session.value.agent).report?.commands ?? [];
+    const all =
+        account.entry(session.value.agent, session.value.accountId ?? null).report?.commands ?? [];
     const starts = all.filter((c) => c.name.startsWith(needle));
     const contains = all.filter((c) => !c.name.startsWith(needle) && c.name.includes(needle));
     return [...starts, ...contains].slice(0, 8);
@@ -60,7 +66,7 @@ const commands = computed(() => {
 watch(typed, (value) => {
     highlighted.value = 0;
     if (value === null) dismissed.value = false;
-    else if (session.value) void account.load(session.value.agent);
+    else if (session.value) void account.load(session.value.agent, session.value.accountId ?? null);
 });
 
 // A terminal may be continuing the same conversation.
@@ -72,19 +78,43 @@ useIntervalFn(() => {
 }, 3000);
 
 /** Both selects can change in one tick, so they are saved together. */
-const pending = reactive<{ model?: string; effort?: string }>({});
+const pending = reactive<{ model?: string; effort?: string; approval?: string }>({});
 watch(pending, async () => {
     const current = session.value;
-    if (!current || (pending.model === undefined && pending.effort === undefined)) return;
+    if (!current || Object.values(pending).every((v) => v === undefined)) return;
     const model = pending.model ?? current.model ?? "";
     const effort = pending.effort ?? current.effort ?? "";
+    const approval = pending.approval ?? null;
+    delete pending.approval;
     delete pending.model;
     delete pending.effort;
     await attempt(async () => {
-        await ipc.configureSession(current.id, model || null, effort || null);
+        await ipc.configureSession(current.id, model || null, effort || null, approval);
         await sessions.load();
     });
 });
+
+const APPROVALS: Record<Approval, string> = {
+    ask: "Ask first",
+    edits: "Auto edits",
+    auto: "Auto",
+    all: "Approve all",
+};
+const approvals = computed(
+    () => agents.byId(session.value?.agent ?? "")?.capabilities.approvals ?? [],
+);
+
+const renaming = ref(false);
+watch(
+    () => ui.activeSessionId,
+    () => (renaming.value = false),
+);
+
+async function rename(title: string) {
+    const id = session.value!.id;
+    renaming.value = false;
+    await attempt(() => sessions.rename(id, title));
+}
 
 function complete(name: string) {
     draft.value = `/${name} `;
@@ -229,17 +259,49 @@ const remove = () =>
     <div v-else class="flex h-full flex-col">
         <header class="border-line flex flex-wrap items-center gap-3 border-b px-6 py-3">
             <div class="min-w-0">
-                <h1 class="text-ink truncate text-[17px] font-semibold" dir="auto">
+                <TitleInput
+                    v-if="renaming"
+                    :title="session.title"
+                    class="text-[17px] font-semibold"
+                    @save="rename"
+                    @cancel="renaming = false"
+                />
+                <h1
+                    v-else
+                    class="text-ink truncate text-[17px] font-semibold"
+                    dir="auto"
+                    tabindex="0"
+                    title="Double-click to rename"
+                    @dblclick="renaming = true"
+                    @keydown.enter="renaming = true"
+                >
                     {{ session.title }}
                 </h1>
                 <div class="text-mut flex items-center gap-2 text-[12px]">
                     <span class="size-1.5 rounded-full" :class="agentIdentity(session.agent).dot" />
                     {{ agentIdentity(session.agent).name }}
+                    <span
+                        v-if="logins.label(session.agent, session.accountId)"
+                        class="border-line-2 text-ink rounded-full border px-2"
+                    >
+                        {{ logins.label(session.agent, session.accountId) }}
+                    </span>
                     <span>· {{ session.projectName }}</span>
                 </div>
             </div>
             <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
-                <UsageBadges :agent="session.agent" :busy="busy" />
+                <UsageBadges
+                    :agent="session.agent"
+                    :login="session.accountId ?? null"
+                    :busy="busy"
+                />
+                <span
+                    v-if="session.approval === 'all'"
+                    class="border-warn text-warn rounded-full border px-2.5 py-0.5 text-[12px]"
+                    title="Every action this agent asks for is allowed without showing it to you."
+                >
+                    Approving everything
+                </span>
                 <StatusPill :state="session.state" />
             </div>
             <Button v-if="busy" variant="outline" size="sm" @click="stop">Stop</Button>
@@ -268,17 +330,19 @@ const remove = () =>
                         <div
                             v-else-if="entry.role === 'user'"
                             :data-index="start + offset"
-                            class="bg-panel-2 rounded-card prose-chat text-ink max-w-[85%] self-end px-3.5 py-2 whitespace-pre-wrap"
+                            class="bg-ring/15 border-ring rounded-card prose-chat text-ink max-w-[85%] self-end border-s-4 px-3.5 py-2 whitespace-pre-wrap"
                             :dir="textDirection(entry.content)"
                         >
                             {{ entry.content }}
                         </div>
-                        <div
-                            v-else
-                            class="prose-chat"
-                            @click="onLink"
-                            v-html="renderMarkdown(entry.content)"
-                        />
+                        <div v-else>
+                            <div
+                                class="prose-chat"
+                                @click="onLink"
+                                v-html="renderMarkdown(entry.content)"
+                            />
+                            <CopyButton :text="entry.content" class="mt-1" />
+                        </div>
                     </template>
                     <ApprovalCard v-for="r in requests" :key="r.requestId" :request="r" />
                     <p
@@ -340,9 +404,27 @@ const remove = () =>
                     @keydown="onKeydown"
                 />
                 <div class="flex flex-wrap items-center justify-end gap-2">
+                    <select
+                        v-if="approvals.length"
+                        aria-label="Approval mode"
+                        class="bg-panel-2 rounded-lg border py-1 pl-2.5 text-[12px] disabled:opacity-60"
+                        :class="
+                            session.approval === 'all'
+                                ? 'border-warn text-warn'
+                                : 'border-line text-ink'
+                        "
+                        :value="session.approval ?? 'ask'"
+                        :disabled="busy"
+                        @change="pending.approval = ($event.target as HTMLSelectElement).value"
+                    >
+                        <option v-for="mode in approvals" :key="mode" :value="mode">
+                            {{ APPROVALS[mode] }}
+                        </option>
+                    </select>
                     <ModelPicker
                         compact
                         :agent="session.agent"
+                        :login="session.accountId ?? null"
                         :disabled="busy"
                         :model="session.model ?? ''"
                         :effort="session.effort ?? ''"

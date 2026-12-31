@@ -7,12 +7,17 @@ import { useAgentsStore } from "@/stores/agents";
 /** `""` means the agent decides. */
 const model = defineModel<string>("model", { required: true });
 const effort = defineModel<string>("effort", { required: true });
-const props = defineProps<{ agent: string; disabled?: boolean; compact?: boolean }>();
+const props = defineProps<{
+    agent: string;
+    login?: string | null;
+    disabled?: boolean;
+    compact?: boolean;
+}>();
 
 const account = useAccountStore();
 const agents = useAgentsStore();
 const capabilities = computed(() => agents.byId(props.agent)?.capabilities);
-const known = computed(() => account.entry(props.agent).report?.models ?? []);
+const known = computed(() => account.entry(props.agent, props.login ?? null).report?.models ?? []);
 /** The agent's own "default" entry is already the empty choice. */
 const models = computed(() => {
     const list = known.value.filter((m) => m.id !== "default");
@@ -30,9 +35,9 @@ const efforts = computed(() => {
 });
 
 watch(
-    () => [props.agent, capabilities.value],
+    () => [props.agent, props.login, capabilities.value],
     () => {
-        if (capabilities.value?.account) void account.load(props.agent);
+        if (capabilities.value?.account) void account.load(props.agent, props.login ?? null);
     },
     { immediate: true },
 );

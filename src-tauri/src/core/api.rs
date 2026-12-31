@@ -7,6 +7,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 
 use crate::{
+    accounts,
     adapters::{Capabilities, Detection},
     error::{Error, Result},
     events::{AntroEvent, EventBus, LogLevel},
@@ -106,7 +107,16 @@ impl Core {
             "configure_session" => {
                 let model: Option<String> = arg(params, "model")?;
                 let effort: Option<String> = arg(params, "effort")?;
-                json(self.sessions.configure(&session()?, model, effort).await?)
+                let approval: Option<String> = arg(params, "approval")?;
+                json(
+                    self.sessions
+                        .configure(&session()?, model, effort, approval)
+                        .await?,
+                )
+            }
+            "rename_session" => {
+                let title: String = arg(params, "title")?;
+                json(sessions::rename(&self.db, &session()?, &title).await?)
             }
             "send_message" => {
                 let text: String = arg(params, "text")?;
@@ -126,15 +136,29 @@ impl Core {
             }
             "pending_permissions" => json(permissions::pending(&self.db).await?),
             "permission_log" => json(permissions::recent(&self.db).await?),
-            "agent_account" => {
+            "list_accounts" => json(accounts::list(&self.db).await?),
+            "add_account" => {
                 let agent: String = arg(params, "agent")?;
+                let name: String = arg(params, "name")?;
+                let folder: String = arg(params, "configDir")?;
+                json(self.sessions.add_account(&agent, &name, &folder).await?)
+            }
+            "remove_account" => json(accounts::remove(&self.db, &id()?).await?),
+            "account_signed_in" => {
+                let account = accounts::get(&self.db, &id()?).await?;
                 let adapter = self
                     .sessions
-                    .adapters()
-                    .iter()
-                    .find(|a| a.id() == agent)
-                    .cloned()
-                    .ok_or(Error::NotFound)?;
+                    .adapter_for(&account.agent, Some(&account.id))
+                    .await?;
+                json(blocking(move || adapter.detect().signed_in).await?)
+            }
+            "agent_account" => {
+                let agent: String = arg(params, "agent")?;
+                let account: Option<String> = arg(params, "accountId")?;
+                let adapter = self
+                    .sessions
+                    .adapter_for(&agent, account.as_deref())
+                    .await?;
                 let report = blocking(move || adapter.account())
                     .await?
                     .ok_or_else(|| Error::Invalid("this agent has no account report".into()))?
@@ -143,7 +167,8 @@ impl Core {
             }
             "agent_usage" => {
                 let agent: String = arg(params, "agent")?;
-                json(usage::summary(&self.db, &agent).await?)
+                let account: Option<String> = arg(params, "accountId")?;
+                json(usage::summary(&self.db, &agent, account.as_deref()).await?)
             }
             "get_setting" => {
                 let key: String = arg(params, "key")?;

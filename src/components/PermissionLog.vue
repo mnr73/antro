@@ -11,6 +11,7 @@ const error = ref<string | null>(null);
 const LABELS: Record<string, string> = {
     allow: "Approved",
     allow_session: "Approved for session",
+    allow_auto: "Approved automatically",
     reject: "Rejected",
     cancelled: "Cancelled",
 };

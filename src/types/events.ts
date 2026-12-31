@@ -14,7 +14,7 @@ export type Role = "user" | "assistant";
 
 export type ToolStatus = "running" | "ok" | "error" | "denied" | "stopped";
 
-export type Decision = "allow" | "allow_session" | "reject" | "cancelled";
+export type Decision = "allow" | "allow_session" | "allow_auto" | "reject" | "cancelled";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
 

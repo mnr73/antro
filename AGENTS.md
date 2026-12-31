@@ -12,7 +12,8 @@ Instructions for AI coding agents (and humans) working in this repo.
 
 ## Hard rules
 - **Never bypass an agent's permission mechanism.** Approvals go to the UI and back to the agent;
-  the agent enforces. No `--dangerously-skip-permissions` / `--yolo` defaults.
+  the agent enforces. No `--dangerously-skip-permissions` / `--yolo` defaults. A user may set one session
+  to approve everything (ADR 0007): never by default, always visible, always logged.
 - **Never touch agent credentials.** No reading/copying/reusing subscription tokens, no OAuth
   reimplementation, no proxying subscription creds. Auth is owned by the official CLI (ADR 0003).
 - **The UI is a pure consumer of `AntroEvent`.** UI code never imports agent-specific logic or

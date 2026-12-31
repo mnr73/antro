@@ -43,6 +43,11 @@ export const useSessionsStore = defineStore("sessions", () => {
         await load();
     }
 
+    async function rename(id: string, title: string) {
+        await ipc.renameSession(id, title);
+        await load();
+    }
+
     function apply(event: AntroEvent) {
         if (event.type === "log") {
             if (event.level === "error" && event.session_id) {
@@ -68,6 +73,7 @@ export const useSessionsStore = defineStore("sessions", () => {
         create,
         send,
         remove,
+        rename,
         apply,
     };
 });

@@ -8,9 +8,11 @@ import NewSessionDialog from "@/components/NewSessionDialog.vue";
 import ProjectForm from "@/components/ProjectForm.vue";
 import TopBar from "@/components/TopBar.vue";
 import { onCoreConnected } from "@/lib/ipc";
+import { useAccountStore } from "@/stores/account";
 import { useAgentsStore } from "@/stores/agents";
 import { useChatStore } from "@/stores/chat";
 import { useEventsStore } from "@/stores/events";
+import { useLoginsStore } from "@/stores/logins";
 import { usePermissionsStore } from "@/stores/permissions";
 import { useProjectsStore } from "@/stores/projects";
 import { useSessionsStore } from "@/stores/sessions";
@@ -34,6 +36,7 @@ onMounted(() => {
     void useProjectsStore().load();
     void useSessionsStore().load();
     void useAgentsStore().load();
+    void useLoginsStore().load();
     // Anything may have changed while there was no core to report it.
     void onCoreConnected((outdated) => {
         ui.coreOutdated = outdated;
@@ -41,6 +44,8 @@ onMounted(() => {
         void useProjectsStore().load();
         void useSessionsStore().load();
         void useAgentsStore().load();
+        useAccountStore().refreshAll();
+        void useLoginsStore().load();
         if (ui.activeSessionId) void useChatStore().load(ui.activeSessionId);
     });
 });

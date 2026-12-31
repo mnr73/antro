@@ -3,21 +3,30 @@
 use std::{
     collections::{HashMap, HashSet},
     ffi::OsString,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Command,
 };
+
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 
 use super::{
-    claude_account, claude_history, AccountReport, AgentAdapter, Capabilities, Detection, History,
-    LaunchConfig, Output, TerminalSession, Translator,
+    claude_account, claude_history, AccountReport, AgentAdapter, Approval, Capabilities, Detection,
+    History, LaunchConfig, Output, TerminalSession, Translator,
 };
 use crate::events::{AntroEvent, Decision, Role, ToolStatus};
 
 /// The version the fixtures were recorded with.
 pub const MIN_VERSION: [u32; 3] = [2, 1, 358];
 const MAX_TOOL_OUTPUT: usize = 20_000;
+
+const CREDENTIAL_ENV: [&str; 4] = [
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+];
 
 /// Markers a parent Claude session leaves behind; the child must not think it is nested.
 const NESTING_ENV: [&str; 8] = [
@@ -35,6 +44,8 @@ pub struct ClaudeCodeAdapter {
     program: OsString,
     prefix_args: Vec<OsString>,
     config_dir: PathBuf,
+    /// Set for an extra account only; the default one must not get the variable at all.
+    account_dir: Option<PathBuf>,
 }
 
 impl Default for ClaudeCodeAdapter {
@@ -64,6 +75,7 @@ impl ClaudeCodeAdapter {
             program,
             prefix_args,
             config_dir: claude_history::config_dir(),
+            account_dir: None,
         }
     }
 
@@ -78,6 +90,13 @@ impl ClaudeCodeAdapter {
         command.args(&self.prefix_args);
         for name in NESTING_ENV {
             command.env_remove(name);
+        }
+        if let Some(dir) = &self.account_dir {
+            // A key or endpoint inherited from the desktop would override this sign-in.
+            for name in CREDENTIAL_ENV {
+                command.env_remove(name);
+            }
+            command.env("CLAUDE_CONFIG_DIR", dir);
         }
         command
     }
@@ -112,7 +131,9 @@ impl AgentAdapter for ClaudeCodeAdapter {
             resume: true,
             model_selection: true,
             permissions: true,
-            multi_dir: false, // Phase 6
+            multi_dir: false,
+            accounts: true,
+            approvals: &Approval::ALL, // Phase 6
             account: true,
         }
     }
@@ -134,6 +155,19 @@ impl AgentAdapter for ClaudeCodeAdapter {
 
     fn account(&self) -> Option<Result<AccountReport, String>> {
         Some(claude_account::fetch(self.base()))
+    }
+
+    fn for_account(&self, config_dir: &Path) -> Option<Arc<dyn AgentAdapter>> {
+        Some(Arc::new(Self {
+            program: self.program.clone(),
+            prefix_args: self.prefix_args.clone(),
+            config_dir: config_dir.to_owned(),
+            account_dir: Some(config_dir.to_owned()),
+        }))
+    }
+
+    fn default_config_dir(&self) -> Option<PathBuf> {
+        Some(self.config_dir.clone())
     }
 
     fn terminal_sessions(&self) -> Vec<TerminalSession> {
@@ -158,9 +192,6 @@ impl AgentAdapter for ClaudeCodeAdapter {
             "stream-json",
             "--verbose",
             "--include-partial-messages",
-            // Override any laxer default in user settings.
-            "--permission-mode",
-            "default",
             // Prompts come to us as `control_request` lines, the Agent SDK's transport.
             "--permission-prompts",
             "host",
@@ -170,6 +201,14 @@ impl AgentAdapter for ClaudeCodeAdapter {
             "--disallowedTools",
             "AskUserQuestion",
         ]);
+        // Always given, to override any laxer default in user settings. `All` stays `default`:
+        // the requests must still reach Antro, which answers and records them.
+        let mode = match config.approval {
+            Approval::Ask | Approval::All => "default",
+            Approval::Edits => "acceptEdits",
+            Approval::Auto => "auto",
+        };
+        command.args(["--permission-mode", mode]);
         if let Some(model) = &config.model {
             command.arg(format!("--model={model}"));
         }
@@ -474,7 +513,9 @@ impl Translator for ClaudeTranslator {
     fn answer(&mut self, request_id: &str, decision: Decision) -> Option<String> {
         let pending = self.pending.remove(request_id)?;
         let answer = match decision {
-            Decision::Allow => json!({ "behavior": "allow", "updatedInput": pending.input }),
+            Decision::Allow | Decision::AllowAuto => {
+                json!({ "behavior": "allow", "updatedInput": pending.input })
+            }
             Decision::AllowSession => {
                 let mut body = json!({ "behavior": "allow", "updatedInput": pending.input });
                 if !pending.session_updates.is_empty() {
@@ -530,6 +571,7 @@ mod tests {
             cwd: "/".into(),
             model: None,
             effort: None,
+            approval: Approval::Ask,
             resume: None,
         }
     }
@@ -613,6 +655,7 @@ mod tests {
             cwd: "/".into(),
             model: Some("--dangerously-skip-permissions".into()),
             effort: None,
+            approval: Approval::Ask,
             resume: None,
         });
         let args: Vec<_> = command.get_args().map(|a| a.to_string_lossy()).collect();

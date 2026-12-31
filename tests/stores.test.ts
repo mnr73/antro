@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { usageBadges } from "@/lib/badges";
+import { formatCommand, formatTimeout } from "@/lib/command";
 import { textDirection } from "@/lib/direction";
 import { folderName, relativeTime, revealControls, timeUntil } from "@/lib/format";
 import { renderMarkdown } from "@/lib/markdown";
@@ -192,6 +193,26 @@ describe("sounds", () => {
         status("running");
         expect(status("stopped")).toBeNull();
         expect(status("idle")).toBeNull();
+    });
+});
+
+describe("commands", () => {
+    it("breaks steps onto lines without touching quoted text", () => {
+        expect(formatCommand(`cd a && grep "x; y" f | head; ls`)).toBe(
+            `cd a &&\n  grep "x; y" f |\n  head;\n  ls`,
+        );
+        for (const kept of ["cat <<EOF; x", "a\nb && c", "echo 'open; x", "ls # a; b"]) {
+            expect(formatCommand(kept)).toBe(kept);
+        }
+        expect(formatTimeout(150_000)).toBe("2m 30s");
+    });
+});
+
+describe("tables", () => {
+    it("puts a Persian table on the right and leaves an English one", () => {
+        const html = renderMarkdown("| نام | مقدار |\n|---|---|\n| الف | ۱ |");
+        expect(html).toContain('<div class="table-wrap" dir="rtl"><table dir="rtl">');
+        expect(renderMarkdown("| a |\n|---|\n| b |")).toContain('class="table-wrap" dir="ltr"');
     });
 });
 

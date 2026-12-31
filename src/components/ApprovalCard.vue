@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import Shield from "~icons/lucide/shield-alert";
 
 import Button from "@/components/ui/Button.vue";
+import { textDirection } from "@/lib/direction";
 import { revealControls } from "@/lib/format";
 import { errorMessage } from "@/lib/ipc";
 import { usePermissionsStore } from "@/stores/permissions";
@@ -23,6 +24,15 @@ const detail = computed(() => {
     if (typeof command === "string") delete rest.description;
     if (Object.keys(rest).length || !parts.length) parts.push(JSON.stringify(rest, null, 2));
     return revealControls(parts.join("\n"));
+});
+
+/** The agent's own explanation, unless it only repeats what is shown below. */
+const explanation = computed(() => {
+    const input = (props.request.input ?? {}) as Record<string, unknown>;
+    const text = [input.description, props.request.description].find(
+        (d): d is string => typeof d === "string" && d !== "" && d !== input.command,
+    );
+    return text ? revealControls(text) : null;
 });
 
 async function decide(decision: Decision) {
@@ -46,11 +56,12 @@ async function decide(decision: Decision) {
                 {{ context }}
             </span>
         </div>
-        <p class="text-ink mt-2" dir="auto">
-            {{ request.tool }}
-            <span v-if="request.description" class="text-mut">
-                · {{ revealControls(request.description) }}
-            </span>
+        <p class="text-ink mt-2 font-mono text-[12px]">{{ request.tool }}</p>
+        <p v-if="explanation" class="text-ink mt-1" :dir="textDirection(explanation)">
+            {{ explanation }}
+        </p>
+        <p v-if="explanation" class="text-faint text-[12px]">
+            The agent’s own description. Check it against what will run.
         </p>
         <pre
             class="bg-code rounded-control mt-2 max-h-60 overflow-auto px-3 py-2 font-mono text-[12px] break-all whitespace-pre-wrap"

@@ -19,7 +19,8 @@ use tokio::{
 };
 
 use crate::{
-    adapters::{AgentAdapter, LaunchConfig, Output, TerminalSession, Translator},
+    accounts::{self, Account},
+    adapters::{AgentAdapter, Approval, LaunchConfig, Output, TerminalSession, Translator},
     error::{Error, Result},
     events::{AntroEvent, Decision, EventBus, LogLevel, Role, SessionState, ToolStatus},
     permissions::{self, NewRequest},
@@ -33,6 +34,8 @@ use crate::{
 #[derive(Serialize)]
 pub struct TerminalEntry {
     pub agent: &'static str,
+    #[serde(rename = "accountId")]
+    pub account_id: Option<String>,
     #[serde(flatten)]
     pub session: TerminalSession,
 }
@@ -101,24 +104,67 @@ impl SessionManager {
             .ok_or_else(|| Error::Invalid(format!("agent '{id}' is not supported yet")))
     }
 
+    /// The agent as signed in for `account`.
+    pub async fn adapter_for(
+        &self,
+        agent: &str,
+        account: Option<&str>,
+    ) -> Result<Arc<dyn AgentAdapter>> {
+        let base = self.adapter(agent)?;
+        let Some(id) = account else {
+            return Ok(base);
+        };
+        let account = accounts::get(&self.db, id).await?;
+        if account.agent != agent {
+            return Err(Error::Invalid(
+                "that account belongs to another agent".into(),
+            ));
+        }
+        base.for_account(account.config_dir.as_ref())
+            .ok_or_else(|| Error::Invalid(format!("{agent} has one sign-in only")))
+    }
+
+    pub async fn add_account(&self, agent: &str, name: &str, config_dir: &str) -> Result<Account> {
+        let base = self.adapter(agent)?;
+        let default_dir = base
+            .default_config_dir()
+            .ok_or_else(|| Error::Invalid(format!("{agent} has one sign-in only")))?;
+        accounts::add(&self.db, agent, name, config_dir, &default_dir).await
+    }
+
     pub async fn create(&self, new: NewSession) -> Result<Session> {
-        self.adapter(&new.agent)?;
+        self.adapter_for(
+            &new.agent,
+            sessions::choice(new.account_id.clone()).as_deref(),
+        )
+        .await?;
         sessions::create(&self.db, new).await
     }
 
     pub async fn terminal_sessions(&self) -> Result<Vec<TerminalEntry>> {
         let linked = sessions::native_ids(&self.db).await?;
-        let adapters = self.adapters.clone();
+        let mut sources: Vec<(Option<String>, Arc<dyn AgentAdapter>)> =
+            self.adapters.iter().map(|a| (None, a.clone())).collect();
+        for account in accounts::list(&self.db).await? {
+            let adapter = self.adapter_for(&account.agent, Some(&account.id)).await?;
+            sources.push((Some(account.id), adapter));
+        }
         let found = tokio::task::spawn_blocking(move || {
-            adapters
+            let mut found: Vec<_> = sources
                 .iter()
-                .flat_map(|a| {
+                .flat_map(|(account_id, a)| {
                     let agent = a.id();
                     a.terminal_sessions()
                         .into_iter()
-                        .map(move |session| TerminalEntry { agent, session })
+                        .map(move |session| TerminalEntry {
+                            agent,
+                            account_id: account_id.clone(),
+                            session,
+                        })
                 })
-                .collect::<Vec<_>>()
+                .collect();
+            found.sort_by_key(|e| std::cmp::Reverse(e.session.updated_at));
+            found
         })
         .await
         .map_err(|e| Error::Invalid(format!("could not read terminal sessions: {e}")))?;
@@ -135,8 +181,8 @@ impl SessionManager {
             .await?
             .into_iter()
             .find(|e| e.agent == agent && e.session.native_id == native_id)
-            .ok_or(Error::NotFound)?
-            .session;
+            .ok_or(Error::NotFound)?;
+        let (account_id, found) = (found.account_id, found.session);
         let _guard = self.ops.lock().await;
         let project = projects::for_folder(&self.db, &found.cwd).await?;
         let session = sessions::create(
@@ -147,6 +193,7 @@ impl SessionManager {
                 title: found.title,
                 model: None,
                 effort: None,
+                account_id,
             },
         )
         .await?;
@@ -165,7 +212,9 @@ impl SessionManager {
         if is_busy(&session.state) {
             return Ok(());
         }
-        let adapter = self.adapter(&session.agent)?;
+        let adapter = self
+            .adapter_for(&session.agent, session.account_id.as_deref())
+            .await?;
         let stamp = adapter.history_stamp(&native);
         if stamp.is_none() || self.seen(session_id) == stamp {
             return Ok(());
@@ -223,12 +272,21 @@ impl SessionManager {
         session_id: &str,
         model: Option<String>,
         effort: Option<String>,
+        approval: Option<String>,
     ) -> Result<()> {
         let _guard = self.ops.lock().await;
         if is_busy(&sessions::get(&self.db, session_id).await?.state) {
             return Err(Error::Invalid(
                 "wait for the current turn to finish first".into(),
             ));
+        }
+        if let Some(wanted) = approval {
+            let agent = sessions::get(&self.db, session_id).await?.agent;
+            let offered = self.adapter(&agent)?.capabilities().approvals;
+            if !offered.iter().any(|a| a.name() == wanted) {
+                return Err(Error::Invalid(format!("{agent} has no `{wanted}` mode")));
+            }
+            sessions::set_approval(&self.db, session_id, &wanted).await?;
         }
         sessions::configure(&self.db, session_id, model, effort).await?;
         self.stop_process(session_id).await;
@@ -246,7 +304,9 @@ impl SessionManager {
         if is_busy(&session.state) {
             return Err(Error::Invalid("the agent is still working".into()));
         }
-        let adapter = self.adapter(&session.agent)?;
+        let adapter = self
+            .adapter_for(&session.agent, session.account_id.as_deref())
+            .await?;
         let session_task = Task::new(self.db.clone(), self.bus.clone(), &session);
 
         let message_id = uuid::Uuid::new_v4().to_string();
@@ -270,6 +330,7 @@ impl SessionManager {
             cwd: session.cwd.clone().into(),
             model: session.model.clone(),
             effort: session.effort.clone(),
+            approval: session_task.approval,
             resume: session.native_session_id.clone(),
         };
         let child = match supervisor::spawn(adapter.command(&config)) {
@@ -389,8 +450,10 @@ struct Task {
     bus: EventBus,
     session_id: String,
     agent: String,
+    account_id: Option<String>,
     model: Option<String>,
     cwd: String,
+    approval: Approval,
     /// Permission requests the user has not answered.
     waiting: Vec<String>,
     /// Text streamed but not yet completed, kept so a stop does not lose it.
@@ -409,9 +472,14 @@ impl Task {
             bus,
             session_id: session.id.clone(),
             agent: session.agent.clone(),
+            account_id: session.account_id.clone(),
             model: session.model.clone(),
             partial: Vec::new(),
             cwd: session.cwd.clone(),
+            approval: Approval::ALL
+                .into_iter()
+                .find(|a| a.name() == session.approval)
+                .unwrap_or_default(),
             waiting: Vec::new(),
         }
     }
@@ -503,6 +571,7 @@ impl Task {
                             &self.db,
                             &self.session_id,
                             &self.agent,
+                            self.account_id.as_deref(),
                             *tokens_in,
                             *tokens_out,
                             *cost,
@@ -560,11 +629,53 @@ impl Task {
         for output in translator.line(line) {
             if let Output::Reply(reply) = &output {
                 replies.push_str(reply);
+            } else if self.approves(&output) {
+                match self.approve(translator, &output).await {
+                    Ok(reply) => replies.push_str(&reply),
+                    Err(err) => self.log(LogLevel::Error, &err.to_string()),
+                }
             } else if let Err(err) = self.apply(output).await {
                 self.log(LogLevel::Error, &err.to_string());
             }
         }
         replies
+    }
+
+    fn approves(&self, output: &Output) -> bool {
+        self.approval == Approval::All
+            && matches!(output, Output::Event(AntroEvent::PermissionRequest { .. }))
+    }
+
+    /// Allows a request without showing it, leaving it in the audit log.
+    async fn approve(
+        &mut self,
+        translator: &mut dyn Translator,
+        output: &Output,
+    ) -> Result<String> {
+        let Output::Event(AntroEvent::PermissionRequest {
+            request_id,
+            tool,
+            input,
+            description,
+            ..
+        }) = output
+        else {
+            return Ok(String::new());
+        };
+        let record = NewRequest {
+            session_id: &self.session_id,
+            request_id,
+            cwd: &self.cwd,
+            tool,
+            input,
+            description,
+            session_scope: None,
+        };
+        permissions::record(&self.db, record).await?;
+        permissions::decide(&self.db, &self.session_id, request_id, Decision::AllowAuto).await?;
+        Ok(translator
+            .answer(request_id, Decision::AllowAuto)
+            .unwrap_or_default())
     }
 
     /// Logs the decision, then returns the line that tells the agent.
@@ -777,6 +888,7 @@ done
                 path: dir.to_str().unwrap().into(),
                 preferred_agent: None,
                 preferred_model: None,
+                account_id: None,
                 instructions: String::new(),
             },
         )
@@ -793,6 +905,7 @@ done
                 title: String::new(),
                 model: None,
                 effort: None,
+                account_id: None,
             })
             .await
             .unwrap();
@@ -979,7 +1092,7 @@ done
         manager.send(&id, "one").await.unwrap();
         until(async || state(&manager, &id).await == "idle").await;
         manager
-            .configure(&id, Some("opus".into()), Some("max".into()))
+            .configure(&id, Some("opus".into()), Some("max".into()), None)
             .await
             .unwrap();
         manager.send(&id, "two").await.unwrap();
@@ -1012,6 +1125,7 @@ done
                 title: "live".into(),
                 model: Some("opencode/deepseek-v4.1-flash-free".into()),
                 effort: Some("low".into()),
+                account_id: None,
             })
             .await
             .unwrap()
@@ -1055,6 +1169,82 @@ done
         manager.stop_all().await;
     }
 
+    #[tokio::test]
+    async fn approve_all_answers_without_asking_and_records_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (manager, id) = setup(dir.path()).await;
+        manager
+            .configure(&id, None, None, Some("all".into()))
+            .await
+            .unwrap();
+        manager.send(&id, "ask").await.unwrap();
+        until(async || state(&manager, &id).await == "idle").await;
+        until(async || state(&manager, &id).await == "idle").await;
+        let answer = std::fs::read_to_string(dir.path().join("answers.log")).unwrap();
+        assert!(answer.contains(r#""behavior":"allow""#), "{answer}");
+        let log = permissions::recent(&manager.db).await.unwrap();
+        assert_eq!(log[0].decision.as_deref(), Some("allow_auto"));
+        let bad = manager.configure(&id, None, None, Some("yolo".into()));
+        assert!(bad.await.is_err());
+        manager.stop_all().await;
+    }
+
+    #[tokio::test]
+    async fn renaming_keeps_a_title_and_refuses_a_blank_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let (manager, id) = setup(dir.path()).await;
+        sessions::rename(&manager.db, &id, "  New name ")
+            .await
+            .unwrap();
+        assert!(sessions::rename(&manager.db, &id, "  ").await.is_err());
+        assert!(sessions::rename(&manager.db, "nope", "x").await.is_err());
+        let title = sessions::get(&manager.db, &id).await.unwrap().title;
+        assert_eq!(title, "New name");
+    }
+
+    #[tokio::test]
+    async fn an_account_runs_the_agent_from_its_own_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (manager, first) = setup(dir.path()).await;
+        std::fs::write(
+            dir.path().join("fake.sh"),
+            format!("echo \"$CLAUDE_CONFIG_DIR\" >> env.log\n{FAKE}"),
+        )
+        .unwrap();
+        let folder = dir.path().join("work");
+        let account = manager
+            .add_account("claude", "Work", folder.to_str().unwrap())
+            .await
+            .unwrap();
+        let project = projects::list(&manager.db).await.unwrap().remove(0);
+        let session = manager
+            .create(NewSession {
+                project_id: project.id,
+                agent: "claude".into(),
+                title: String::new(),
+                model: None,
+                effort: None,
+                account_id: Some(account.id.clone()),
+            })
+            .await
+            .unwrap();
+        for id in [&session.id, &first] {
+            manager.send(id, "hi").await.unwrap();
+            until(async || state(&manager, id).await == "idle").await;
+        }
+        let env = std::fs::read_to_string(dir.path().join("env.log")).unwrap();
+        let inherited = std::env::var("CLAUDE_CONFIG_DIR").unwrap_or_default();
+        assert_eq!(
+            env.lines().collect::<Vec<_>>(),
+            [folder.to_str().unwrap(), &inherited]
+        );
+        assert!(accounts::remove(&manager.db, &account.id).await.is_err());
+        manager.delete(&session.id).await.unwrap();
+        accounts::remove(&manager.db, &account.id).await.unwrap();
+        assert!(folder.is_dir());
+        manager.stop_all().await;
+    }
+
     /// Spends real subscription quota: `cargo test live_claude -- --ignored`.
     #[tokio::test]
     #[ignore = "needs a signed-in Claude Code and uses quota"]
@@ -1075,6 +1265,7 @@ done
                 title: "live".into(),
                 model: Some("haiku".into()),
                 effort: None,
+                account_id: None,
             })
             .await
             .unwrap()
@@ -1153,6 +1344,7 @@ done
                 title: "live".into(),
                 model: Some("haiku".into()),
                 effort: None,
+                account_id: None,
             })
             .await
             .unwrap()

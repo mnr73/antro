@@ -133,9 +133,38 @@
     overflow-x: auto;
     text-align: left;
 }
+.prose-chat h1 {
+    font-size: 1.3em;
+}
+.prose-chat h2 {
+    font-size: 1.15em;
+}
+.prose-chat hr {
+    border-color: var(--color-line-2);
+}
+.prose-chat .table-wrap {
+    overflow-x: auto;
+}
+.prose-chat table {
+    border-collapse: collapse;
+    overflow-wrap: normal;
+}
 .prose-chat :is(th, td) {
-    border: 1px solid var(--color-line);
-    padding: 4px 8px;
+    border: 1px solid var(--color-line-2);
+    padding: 6px 12px;
+    text-align: left;
+    vertical-align: top;
+}
+.prose-chat .table-wrap[dir="rtl"] :is(th, td) {
+    text-align: right;
+}
+.prose-chat th {
+    background: color-mix(in srgb, var(--color-ring) 18%, var(--color-panel));
+    color: var(--color-ink);
+    font-weight: 600;
+}
+.prose-chat tbody tr:nth-child(even) {
+    background: var(--color-panel-2);
 }
 .hljs-keyword,
 .hljs-built_in,

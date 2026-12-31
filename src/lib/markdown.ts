@@ -44,6 +44,13 @@ md.core.ruler.push("bidi", (state) => {
     });
 });
 
+// The wrapper scrolls a wide table and, being right to left for a Persian one, puts it on the right.
+md.renderer.rules.table_open = (tokens, i, _options, _env, self) => {
+    const direction = tokens[i].attrGet("dir") ?? "ltr";
+    return `<div class="table-wrap" dir="${direction}"><table${self.renderAttrs(tokens[i])}>`;
+};
+md.renderer.rules.table_close = () => "</table></div>";
+
 export function renderMarkdown(source: string): string {
     return md.render(source);
 }
