@@ -10,6 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use crate::appimage;
 use serde_json::{json, Value};
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
@@ -60,6 +61,18 @@ pub fn launch(exe: &Path, data_dir: &Path) -> std::io::Result<()> {
 
 /// Entry point of the core process.
 pub fn run(data_dir: PathBuf) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    // Before the runtime starts any thread. Everything the core spawns inherits this.
+    let changes = appimage::host_changes(std::env::vars_os());
+    // The launcher also moved into the bundle; detection runs in the working directory.
+    if let Some(home) = std::env::var_os("HOME").filter(|_| !changes.is_empty()) {
+        let _ = std::env::set_current_dir(home);
+    }
+    for (name, value) in changes {
+        match value {
+            Some(value) => std::env::set_var(name, value),
+            None => std::env::remove_var(name),
+        }
+    }
     let build = std::env::current_exe().map_or(0, |exe| build_of(&exe));
     tokio::runtime::Runtime::new()?.block_on(serve(data_dir, build, IDLE_EXIT))?;
     Ok(())

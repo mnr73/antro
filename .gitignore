@@ -34,3 +34,8 @@ Thumbs.db
 
 # Probe captures (keep results/*.txt, ignore raw scratch)
 scripts/probe/scratch/
+
+# Docs site and release output
+website/.vitepress/cache/
+website/.vitepress/dist/
+dist-release/

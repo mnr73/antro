@@ -1,0 +1,70 @@
+name: Release
+
+# Push a tag like v0.2.0: checks, builds on Ubuntu 22.04 (so the packages run on it and newer)
+# and publishes a GitHub release with what install.sh and the in-app updater need.
+on:
+    push:
+        tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
+
+permissions:
+    contents: write
+
+jobs:
+    release:
+        runs-on: ubuntu-22.04
+        env:
+            TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+            TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        steps:
+            - uses: actions/checkout@v4
+            - name: Tag must match every version file
+              run: |
+                  tag="${GITHUB_REF_NAME#v}"
+                  pkg=$(node -p "require('./package.json').version")
+                  tauri=$(node -p "require('./src-tauri/tauri.conf.json').version")
+                  cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+                  echo "tag=$tag package.json=$pkg tauri.conf.json=$tauri Cargo.toml=$cargo"
+                  [ "$tag" = "$pkg" ] && [ "$tag" = "$tauri" ] && [ "$tag" = "$cargo" ]
+            - name: Linux system libraries
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libdbus-1-dev librsvg2-dev patchelf
+            - uses: pnpm/action-setup@v4
+              with:
+                  version: 12
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+                  cache: pnpm
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  components: clippy, rustfmt
+            - uses: swatinem/rust-cache@v2
+              with:
+                  workspaces: src-tauri
+            - run: pnpm install --frozen-lockfile
+            - name: Update signing key must match the public key in the app
+              run: node scripts/release/check-signing-key.mjs
+            - run: pnpm typecheck
+            - run: pnpm lint
+            - run: pnpm test
+            - run: pnpm build
+            - run: cargo fmt --check
+              working-directory: src-tauri
+            - run: cargo clippy --all-targets -- -D warnings
+              working-directory: src-tauri
+            - run: cargo clippy --no-default-features --features server --bin antrod -- -D warnings
+              working-directory: src-tauri
+            - run: cargo test
+              working-directory: src-tauri
+            - run: pnpm tauri build --config src-tauri/tauri.release.conf.json
+            - run: scripts/server/build.sh
+            - run: scripts/release/collect.sh "$GITHUB_REF_NAME"
+            - name: Publish
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  prerelease=""
+                  case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
+                  gh release create "$GITHUB_REF_NAME" dist-release/* $prerelease \
+                    --title "Antro $GITHUB_REF_NAME" --generate-notes

@@ -37,6 +37,12 @@ impl Remote {
 
     fn ssh(&self, what: &str) -> Command {
         let mut command = Command::new(&self.program[0]);
+        for (name, value) in crate::appimage::host_changes(std::env::vars_os()) {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
         command
             .args(&self.program[1..])
             // No terminal to type into: a passphrase comes from the ssh agent or not at all.

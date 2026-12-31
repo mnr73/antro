@@ -26,6 +26,13 @@
     },
     "bundle": {
         "active": true,
+        "category": "DeveloperTool",
+        "shortDescription": "Desktop workspace for AI coding agents",
+        "longDescription": "Chat with Claude Code and OpenCode in one window, review what they changed, and keep them working on your machine or on a server.",
+        "homepage": "https://mnr73.github.io/antro/",
+        "license": "MIT",
+        "licenseFile": "../LICENSE",
+        "publisher": "mnrTech",
         "targets": ["deb", "appimage"],
         "icon": [
             "icons/32x32.png",
@@ -34,5 +41,11 @@
             "icons/icon.icns",
             "icons/icon.ico"
         ]
+    },
+    "plugins": {
+        "updater": {
+            "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdDMTQ5MUM1QUZCODAxOTIKUldTU0FiaXZ4WkVVZk5QVlNVSGF3TGIreHdYU1ZCVkpIYXlEOXBkaTNQOXNBbks2UjY2RmxxRXUK",
+            "endpoints": ["https://github.com/mnr73/antro/releases/latest/download/latest.json"]
+        }
     }
 }

@@ -1,0 +1,11 @@
+# Changelog
+
+## 0.1.0
+
+First release.
+
+- Claude Code and OpenCode in one chat, with approvals, model and effort per session
+- Changes, commit graph, files, session details, worktrees and attached folders
+- Several Claude accounts, skill folders, sounds, light and dark themes
+- A background core that keeps agents working, and remote machines over SSH
+- In-app updates, a one-command installer and a server install

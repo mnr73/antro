@@ -8,11 +8,13 @@ import Settings from "~icons/lucide/sliders-vertical";
 import Providers from "~icons/lucide/zap";
 
 import { type View, useUiStore } from "@/stores/ui";
+import { useUpdateStore } from "@/stores/update";
 
 // The same artwork the app icon is built from.
 import logo from "../../src-tauri/icons/source.svg";
 
 const ui = useUiStore();
+const updates = useUpdateStore();
 
 /** An open chat belongs to Sessions. */
 const active = computed(() => (ui.view === "chat" ? "sessions" : ui.view));
@@ -37,7 +39,7 @@ const items: { view: View; label: string; icon: Component }[] = [
             :title="item.label"
             :aria-label="item.label"
             :aria-current="active === item.view ? 'page' : undefined"
-            class="rounded-control grid size-[38px] place-items-center"
+            class="rounded-control relative grid size-[38px] place-items-center"
             :class="[
                 active === item.view ? 'bg-panel-2 text-ink' : 'text-rail hover:text-ink',
                 item.view === 'settings' && 'mt-auto',
@@ -45,6 +47,11 @@ const items: { view: View; label: string; icon: Component }[] = [
             @click="ui.view = item.view"
         >
             <component :is="item.icon" class="size-[18px]" />
+            <span
+                v-if="item.view === 'settings' && updates.version"
+                class="bg-claude absolute top-1.5 right-1.5 size-2 rounded-full"
+                :title="`Antro ${updates.version} is available`"
+            />
         </button>
     </nav>
 </template>

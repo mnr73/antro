@@ -204,13 +204,25 @@ owner. Scheduled tasks are a later idea.
 - SSH machines: register, connect, run native CLIs remotely through the same adapter contract.
 - Session recovery/restore; usage/token stats where available; advanced monitoring.
 - Bidi chat polish + configurable chat fonts; virtualization for large transcripts/logs.
-- Packaging: Linux (AppImage/deb), then macOS (notarization) and Windows (ConPTY tested).
+- Packaging: the other builds listed under "Builds (later)" below.
 - Accessibility pass (focus, contrast, keyboard), reduced-motion, error/empty states.
 
 **Exit gate**
 - [ ] Run an agent on a remote machine from the local UI; states/approvals work identically.
 - [ ] Sessions recover after app restart; no orphaned remote processes.
-- [ ] Signed/packaged builds install and run on all three platforms.
+- [ ] Signed/packaged builds install and run on Linux and macOS; Windows runs them under WSL2.
+
+### Builds (later)
+
+Releases hold a `.deb`, an AppImage and `antrod` for x86_64, built by CI on Ubuntu 22.04
+(2026-12-31). The rest was postponed by the owner.
+
+- [x] Older Debian/Ubuntu: CI builds on Ubuntu 22.04 (not yet run).
+- [ ] Fedora/openSUSE (`rpm`) and other distributions (AppImage, or a PKGBUILD for Arch).
+- [ ] macOS: build and test on a Mac; find `claude`/`opencode` when started from Finder (short
+      `PATH`); check several Claude accounts with the Keychain; sign and notarize.
+- [ ] Windows: through WSL2 with the Linux build (untested). A native port is not planned.
+- [x] CI that builds the packages for each tag (not yet run).
 
 ---
 

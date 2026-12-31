@@ -5,3 +5,7 @@ docs
 scripts/probe
 src-tauri/target
 src-tauri/gen
+website/.vitepress/cache
+website/.vitepress/dist
+dist-release
+pnpm-lock.yaml

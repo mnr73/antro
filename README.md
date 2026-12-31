@@ -1,76 +1,88 @@
+<p align="center"><img src="src-tauri/icons/128x128.png" width="96" alt="Antro"></p>
+
 # Antro
 
-**A unified desktop workspace for AI coding agents — chat-first, not terminal-first.**
+A desktop workspace for AI coding agents: chat first, not terminal first.
 
-Antro is a cross-platform desktop app (Linux first) that manages, orchestrates and talks to
-multiple AI coding agents through one graphical interface. It is the GUI answer to terminal
-agent multiplexers like [herdr](https://herdr.dev): same idea — many agents, one place, states
-you can glance at, work that survives detach — but the primary interaction is a **chat UI**,
-not a terminal, and the agents are driven through their **official structured interfaces**
-instead of screen-scraping.
+Antro runs the official **Claude Code** and **OpenCode** CLIs and gives them one window: chat,
+approvals, changes, git history, files and usage. Agents keep working when the window is closed,
+on your computer or on a server you reach over SSH.
 
-## The two non-negotiable principles
+| | |
+| --- | --- |
+| Documentation | https://mnr73.github.io/antro/ |
+| Install | `curl -fsSL https://mnr73.github.io/antro/install.sh \| sh` |
+| Releases | https://github.com/mnr73/antro/releases |
 
-1. **Native engines, unified experience.** Antro does not reinvent agent loops, tool execution,
-   context management or auth. It runs the official CLIs/SDKs (Claude Code, OpenCode, Codex,
-   Gemini/Antigravity, Grok Build, …) as execution engines and builds one consistent UX around
-   them. See [ADR 0001](docs/adr/0001-native-cli-engines.md).
-2. **Login stays with the CLI.** No OAuth reimplementation, no extracting/copying/reusing
-   subscription tokens, no proxying subscription credentials as an API gateway. Each agent
-   signs in through its own official flow (`claude login`, `opencode auth login`, `codex login`,
-   `gemini`/`agy` login, `grok login`); Antro only detects auth status and opens the official
-   login when needed. API keys for plain API providers live in the OS credential store.
-   See [ADR 0003](docs/adr/0003-auth-owned-by-cli.md) and [feasibility §4](docs/feasibility.md).
+## Install
 
-## What it looks like
+Linux, x86_64. Ubuntu 22.04 or newer and Debian 12 or newer get a `.deb`; other distributions
+get an AppImage.
 
-The locked visual direction is **Orbit** — a dark, calm console: slim icon rail, search-first
-top bar, one large rounded panel, thin dividers instead of card soup, a distinct colour per
-agent, coral reserved for warnings/approvals.
-
-- Design reference (offline, self-contained): [`docs/design/orbit-workspace-tabs.html`](docs/design/orbit-workspace-tabs.html)
-- Screenshots: [`docs/design/screenshots/`](docs/design/screenshots/)
-- Tokens & rules: [`docs/design/design-system.md`](docs/design/design-system.md)
-
-Screens: Dashboard, and the session workspace tabs **Chat · Changes · Graph · Logs**, with a Files side panel.
-The UI is **English-only**; the chat itself is bidi-correct (Persian/Arabic + English mixed,
-code/paths always LTR). See [ADR 0005](docs/adr/0005-english-ui-bidi-chat.md).
-
-Sessions can span **multiple repositories** (project repo + linked repos). Changes and History
-aggregate every repo the session changed; commits are created per repository.
-See [ADR 0004](docs/adr/0004-multi-repo-sessions.md).
-
-## Stack
-
-Tauri 2 · Rust core · Vue 3 + TypeScript · Tailwind CSS · shadcn-vue · Pinia · SQLite ·
-SSH for remote machines (later phase).
-
-## Status
-
-**Phase 3 — permissions.** Claude Code sessions run in the chat with streaming, tool cards,
-stop, resume and approval cards; every decision is kept in an audit log.
-Exit gates still open are listed in the [roadmap](docs/roadmap.md).
-
-- Feasibility (incl. live probes of Claude Code 2.1.358 and OpenCode 2.7.0 on this machine):
-  [`docs/feasibility.md`](docs/feasibility.md)
-- Product requirements: [`docs/prd.md`](docs/prd.md) (derived from the
-  [AgentDesk spec](docs/reference/agentdesk-spec.md))
-- Architecture: [`docs/architecture.md`](docs/architecture.md)
-- Phased plan with exit gates: [`docs/roadmap.md`](docs/roadmap.md)
-- Decisions: [`docs/adr/`](docs/adr/)
-- Probe scripts: [`scripts/probe/`](scripts/probe/)
-
-## Quick start
-
-```bash
-pnpm install
-pnpm tauri dev      # Linux: needs webkit2gtk-4.1, libdbus-1-dev, Rust 1.94+
-pnpm typecheck && pnpm lint && pnpm test
-cargo test --manifest-path src-tauri/Cargo.toml
+```sh
+curl -fsSL https://mnr73.github.io/antro/install.sh | sh
 ```
 
-## Working on this repo
+You also need at least one agent CLI, installed and signed in:
+[Claude Code](https://code.claude.com/docs) 2.1.358+ or [OpenCode](https://opencode.ai) 2.7.0+.
 
-Read [`AGENTS.md`](AGENTS.md) first. Work is phase-gated; each phase has explicit exit
-criteria in [`docs/roadmap.md`](docs/roadmap.md). Never bypass agent permission mechanisms,
-never touch agent credentials, and keep the Orbit design language intact.
+**Update:** *Settings → General → Update and restart*, or run the same command again.
+
+**Windows:** run it inside WSL2 (not tested yet). **macOS:** not built yet.
+
+### On a server
+
+On the server:
+
+```sh
+curl -fsSL https://mnr73.github.io/antro/install.sh | sh -s -- --server
+```
+
+Sign in to the agents there, then add the server under **Machines** in Antro on your computer.
+Antro connects with your own `ssh`; it opens no port and stores no key.
+See [running it on a server](https://mnr73.github.io/antro/server/).
+
+## What it does
+
+- Chat with streaming answers, tool cards, stop and resume, and right-to-left text (Persian,
+  Arabic) mixed with code
+- Approval cards that say what a command does; per session *Ask*, *Auto edits*, *Auto* or
+  *Approve all*. Permission-skipping flags are never passed
+- Model and effort per session; several Claude accounts (personal and work)
+- **Details**: context window usage, MCP servers, memory files, skills, tokens
+- **Changes** and **Graph**: diffs, stage, commit, fetch, pull, push across every repository a
+  session touched
+- File panel with search; attach extra folders; work in a git worktree per session
+- Import and continue conversations started in Claude Code's terminal
+- Skill folders, sounds, light and dark themes
+
+## Principles
+
+- **Native engines.** Antro does not reimplement agent loops or tools
+  ([ADR 0001](docs/adr/0001-native-cli-engines.md)).
+- **Sign-in stays with the CLI.** Antro never reads or copies subscription tokens
+  ([ADR 0003](docs/adr/0003-auth-owned-by-cli.md)).
+- **No bypassing permissions.** The agent enforces them
+  ([ADR 0007](docs/adr/0007-approval-modes.md)).
+- **No telemetry.** Antro itself only contacts GitHub, to look for updates.
+
+## Build from source
+
+Needs Node 24, pnpm 12, Rust 1.94+ and, on Debian/Ubuntu:
+
+```sh
+sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libdbus-1-dev librsvg2-dev build-essential
+```
+
+```sh
+pnpm install
+pnpm tauri dev                  # run
+pnpm tauri build --bundles deb  # package
+```
+
+Checks are listed in [CONTRIBUTING.md](CONTRIBUTING.md). Design and decisions are in
+[`docs/`](docs/), what is planned in [`docs/roadmap.md`](docs/roadmap.md).
+
+## License
+
+[MIT](LICENSE)

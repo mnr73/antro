@@ -8,6 +8,9 @@ export default tseslint.config(
     {
         ignores: [
             "dist/**",
+            "dist-release/**",
+            "website/.vitepress/cache/**",
+            "website/.vitepress/dist/**",
             "src-tauri/target/**",
             "node_modules/**",
             "src/env.d.ts",

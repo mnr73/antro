@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="antro">
+  <title>antro</title>
+  <rect id="background" width="1024" height="1024" fill="#FFFFFF"/>
+  <defs>
+    <g id="half">
+      <!-- elbowed antenna -->
+      <path d="M440 430 L350 236 Q334 200 300 184 L136 112" fill="none" stroke="#2B2D33" stroke-width="58" stroke-linecap="round" stroke-linejoin="round"/>
+      <!-- mandible -->
+      <path d="M403 731 C367 792 389 861 487 885 C495 887 499 878 493 872 C472 848 467 825 477 797 L490 756 Z" fill="#2B2D33" stroke="#2B2D33" stroke-width="10" stroke-linejoin="round"/>
+    </g>
+  </defs>
+  <g id="ant" transform="translate(0 32)">
+  <use xlink:href="#half" href="#half"/>
+  <use xlink:href="#half" href="#half" transform="matrix(-1 0 0 1 1024 0)"/>
+  <!-- head; the white outline separates it from the mandibles -->
+  <path d="M286 640 C322 716 376 764 436 780 C486 792 538 792 588 780 C648 764 702 716 738 640" fill="none" stroke="#FFFFFF" stroke-width="44"/>
+  <path d="M512 374 C478 374 452 344 396 344 C304 344 248 416 248 508 C248 640 334 752 436 780 C486 792 538 792 588 780 C690 752 776 640 776 508 C776 416 720 344 628 344 C572 344 546 374 512 374 Z" fill="#2B2D33"/>
+  <!-- eyes -->
+  <ellipse cx="348" cy="530" rx="44" ry="70" transform="rotate(-16 348 530)" fill="#FFFFFF"/>
+  <ellipse cx="676" cy="530" rx="44" ry="70" transform="rotate(16 676 530)" fill="#FFFFFF"/>
+  </g>
+</svg>

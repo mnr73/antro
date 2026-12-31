@@ -5,6 +5,7 @@ import AppearanceSettings from "@/components/AppearanceSettings.vue";
 import PermissionLog from "@/components/PermissionLog.vue";
 import SkillSettings from "@/components/SkillSettings.vue";
 import SoundSettings from "@/components/SoundSettings.vue";
+import UpdateSettings from "@/components/UpdateSettings.vue";
 import Button from "@/components/ui/Button.vue";
 import { errorMessage, ipc } from "@/lib/ipc";
 import { useEventsStore } from "@/stores/events";
@@ -17,7 +18,7 @@ const error = ref<string | null>(null);
 const version = __APP_VERSION__;
 
 const SECTIONS: Record<SettingsSection, { title: string; about: string }> = {
-    general: { title: "General", about: "The background core that runs the agents." },
+    general: { title: "General", about: "Updates, and the background core that runs the agents." },
     appearance: { title: "Appearance", about: "Theme and text size." },
     sounds: { title: "Sounds", about: "What you hear while this window is open." },
     skills: {
@@ -95,7 +96,8 @@ async function sendTestEvent() {
                 <Providers v-else-if="section === 'providers'" />
                 <PermissionLog v-else-if="section === 'permissions'" />
                 <div v-else class="flex flex-col gap-6">
-                    <div>
+                    <UpdateSettings />
+                    <div class="border-line border-t pt-4">
                         <p class="text-mut mb-2">
                             Agents keep working after this window closes. The core exits on its own
                             after ten idle minutes.

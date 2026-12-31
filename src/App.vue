@@ -19,6 +19,7 @@ import { usePermissionsStore } from "@/stores/permissions";
 import { useProjectsStore } from "@/stores/projects";
 import { useSessionsStore } from "@/stores/sessions";
 import { useUiStore } from "@/stores/ui";
+import { useUpdateStore } from "@/stores/update";
 import Chat from "@/views/Chat.vue";
 import Dashboard from "@/views/Dashboard.vue";
 import Machines from "@/views/Machines.vue";
@@ -38,6 +39,7 @@ onMounted(() => {
     void useProjectsStore().load();
     void useSessionsStore().load();
     void useAgentsStore().load();
+    if (import.meta.env.PROD) void useUpdateStore().lookForUpdate({ quiet: true });
     void useLoginsStore().load();
     // Anything may have changed while there was no core to report it.
     void onCoreConnected((outdated) => {

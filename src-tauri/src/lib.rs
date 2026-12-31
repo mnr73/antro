@@ -1,5 +1,6 @@
 pub mod accounts;
 pub mod adapters;
+pub mod appimage;
 pub mod core;
 pub mod db;
 pub mod error;
