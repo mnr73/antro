@@ -36,14 +36,10 @@ export function resetSound(kind: SoundKind) {
     localStorage.removeItem(key(kind));
 }
 
-let context: AudioContext | null = null;
-
-/** Browsers keep audio suspended until the person has interacted with the page. */
-export function audio(): AudioContext {
-    context ??= new AudioContext();
-    if (context.state === "suspended") void context.resume();
-    return context;
-}
+/** Silence before a sound, so a sleeping (Bluetooth) device does not swallow its start. */
+const LEAD = 0.25;
+/** Kept open after a sound, for what the device has buffered. */
+const TAIL = 0.5;
 
 const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)).buffer;
 
@@ -54,36 +50,54 @@ export async function saveSound(kind: SoundKind, file: File) {
     let binary = "";
     for (const byte of raw) binary += String.fromCharCode(byte);
     const data = btoa(binary);
-    await audio()
-        .decodeAudioData(bytes(data))
-        .catch(() => {
-            throw new Error("This file could not be played. Try a WAV, MP3 or OGG file.");
-        });
+    await new OfflineAudioContext(1, 1, 44100).decodeAudioData(bytes(data)).catch(() => {
+        throw new Error("This file could not be played. Try a WAV, MP3 or OGG file.");
+    });
     localStorage.setItem(key(kind), JSON.stringify({ name: file.name, data }));
 }
 
-async function sound(kind: SoundKind, force: boolean) {
-    if (!force && isMuted()) return;
-    const out = audio();
+/** Schedules the sound and returns when it ends, on the context's clock. */
+async function schedule(kind: SoundKind, out: AudioContext): Promise<number> {
     const custom = customSound(kind);
     if (custom) {
         const source = out.createBufferSource();
         source.buffer = await out.decodeAudioData(bytes(custom.data));
         source.connect(out.destination);
-        source.start();
-        return;
+        const start = out.currentTime + LEAD;
+        source.start(start);
+        return start + source.buffer.duration;
     }
+    let end = 0;
     SOUNDS[kind].notes.forEach((frequency, i) => {
         const oscillator = out.createOscillator();
         const gain = out.createGain();
-        const start = out.currentTime + i * 0.14;
+        const start = out.currentTime + LEAD + i * 0.14;
+        end = start + 0.13;
         oscillator.frequency.value = frequency;
         gain.gain.setValueAtTime(0.18, start);
-        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.13);
+        gain.gain.exponentialRampToValueAtTime(0.001, end);
         oscillator.connect(gain).connect(out.destination);
         oscillator.start(start);
-        oscillator.stop(start + 0.13);
+        oscillator.stop(end);
     });
+    return end;
+}
+
+/**
+ * The output is open only while a sound plays: an idle one still shows as "playing" to the
+ * desktop, and stays on the device that was the default when it was opened.
+ */
+async function sound(kind: SoundKind, force: boolean) {
+    if (!force && isMuted()) return;
+    const out = new AudioContext();
+    try {
+        if (out.state === "suspended") await out.resume();
+        const end = await schedule(kind, out);
+        const left = end - out.currentTime + TAIL;
+        await new Promise((done) => setTimeout(done, left * 1000));
+    } finally {
+        await out.close();
+    }
 }
 
 /** `force` is for the test button. A sound that cannot play must never break the app. */

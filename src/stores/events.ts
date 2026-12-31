@@ -2,7 +2,7 @@ import { defineStore } from "pinia";
 import { ref } from "vue";
 
 import { onAntroEvent } from "@/lib/ipc";
-import { audio, play, soundPicker } from "@/lib/sounds";
+import { play, soundPicker } from "@/lib/sounds";
 import type { AntroEvent } from "@/types/events";
 
 import { useChatStore } from "./chat";
@@ -25,8 +25,6 @@ export const useEventsStore = defineStore("events", () => {
 
     let subscription: Promise<void> | null = null;
     function start() {
-        // Unlock audio on the first interaction, before anything needs to be heard.
-        window.addEventListener?.("pointerdown", () => audio(), { once: true });
         subscription ??= onAntroEvent(dispatch);
         return subscription;
     }
