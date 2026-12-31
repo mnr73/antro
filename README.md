@@ -55,6 +55,7 @@ See [running it on a server](https://mnr73.github.io/antro/server/).
 - File panel with search; attach extra folders; work in a git worktree per session
 - Import and continue conversations started in Claude Code's terminal
 - Skill folders, sounds, light and dark themes
+- [Skills](skills/) that let an agent change Antro's sounds and appearance or set up a server
 
 ## Principles
 

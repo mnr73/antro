@@ -193,6 +193,12 @@ The user registers folders holding `SKILL.md` files. Chosen skills are asked for
 appended to the message, so every agent understands it. Which skills a session read or wrote is
 worked out from its successful tool calls (`session_skills`); an indirect read is not seen.
 
+### Local settings
+
+Appearance and custom sounds are files in the window's config folder (`preferences.json`,
+`sounds/`), so a person or an agent can edit them. The shipped skills (`skills/`) are written
+next to them. Nothing there changes what an agent may do.
+
 ### Session details
 
 `session_details` asks the agent about one conversation without a model turn: Claude Code over

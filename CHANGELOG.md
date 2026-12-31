@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Skills that teach an agent to change Antro's appearance and sounds and to run a server
+- Sounds and appearance are plain files in `~/.config/tech.mnr.antro/`
+
 ## 0.1.0
 
 First release.

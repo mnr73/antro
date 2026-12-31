@@ -1,7 +1,8 @@
 /**
- * Notification sounds. Built-in ones are synthesised, custom ones are kept in this window's
- * storage. Web Audio is used so the content security policy needs no media exception.
+ * Notification sounds. Built-in ones are synthesised, custom ones are files in the settings
+ * folder. Web Audio is used so the content security policy needs no media exception.
  */
+import { local } from "@/lib/local";
 import type { AntroEvent } from "@/types/events";
 
 export const SOUNDS = {
@@ -13,55 +14,50 @@ export const SOUNDS = {
 
 export type SoundKind = keyof typeof SOUNDS;
 
-export interface CustomSound {
-    name: string;
-    data: string;
-}
-
-/** Larger files would not fit the window's storage. */
-export const MAX_SOUND_BYTES = 700_000;
-
 const key = (kind: SoundKind) => `antro.sound.${kind}`;
 const MUTED = "antro.sound.muted";
 
 export const isMuted = () => localStorage.getItem(MUTED) === "1";
 export const setMuted = (muted: boolean) => localStorage.setItem(MUTED, muted ? "1" : "0");
 
-export function customSound(kind: SoundKind): CustomSound | null {
-    const saved = localStorage.getItem(key(kind));
-    return saved ? (JSON.parse(saved) as CustomSound) : null;
-}
-
-export function resetSound(kind: SoundKind) {
-    localStorage.removeItem(key(kind));
-}
-
 /** Silence before a sound, so a sleeping (Bluetooth) device does not swallow its start. */
 const LEAD = 0.25;
 /** Kept open after a sound, for what the device has buffered. */
 const TAIL = 0.5;
 
-const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0)).buffer;
-
-/** Rejects, saving nothing, if the file is too large or cannot be decoded. */
+/** Rejects, saving nothing, if the file cannot be decoded or is too large. */
 export async function saveSound(kind: SoundKind, file: File) {
-    if (file.size > MAX_SOUND_BYTES) throw new Error("Choose a sound file under 700 KB.");
-    const raw = new Uint8Array(await file.arrayBuffer());
-    let binary = "";
-    for (const byte of raw) binary += String.fromCharCode(byte);
-    const data = btoa(binary);
-    await new OfflineAudioContext(1, 1, 44100).decodeAudioData(bytes(data)).catch(() => {
+    const data = new Uint8Array(await file.arrayBuffer());
+    // decoding needs no output device; it takes the buffer it is given
+    await new OfflineAudioContext(1, 1, 44100).decodeAudioData(data.slice().buffer).catch(() => {
         throw new Error("This file could not be played. Try a WAV, MP3 or OGG file.");
     });
-    localStorage.setItem(key(kind), JSON.stringify({ name: file.name, data }));
+    await local.setSound(kind, file.name.split(".").pop() ?? "", data);
+}
+
+/** Older versions kept custom sounds in the window's storage; move them to files. */
+export async function moveStoredSounds() {
+    for (const kind of Object.keys(SOUNDS) as SoundKind[]) {
+        const saved = localStorage.getItem(key(kind));
+        if (!saved) continue;
+        const { name, data } = JSON.parse(saved) as { name: string; data: string };
+        const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+        await local.setSound(kind, name.split(".").pop() ?? "", bytes);
+        localStorage.removeItem(key(kind));
+    }
 }
 
 /** Schedules the sound and returns when it ends, on the context's clock. */
 async function schedule(kind: SoundKind, out: AudioContext): Promise<number> {
-    const custom = customSound(kind);
+    // A file in the settings folder replaces the built-in sound. Without one, or if it cannot
+    // be read, the built-in one plays.
+    const custom = await local
+        .readSound(kind)
+        .then((data) => (data.byteLength ? out.decodeAudioData(data) : null))
+        .catch(() => null);
     if (custom) {
         const source = out.createBufferSource();
-        source.buffer = await out.decodeAudioData(bytes(custom.data));
+        source.buffer = custom;
         source.connect(out.destination);
         const start = out.currentTime + LEAD;
         source.start(start);

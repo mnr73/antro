@@ -29,6 +29,7 @@ export default defineConfig({
                     { text: "Changes, files and details", link: "/guide/workspace" },
                     { text: "Providers and accounts", link: "/guide/providers" },
                     { text: "Settings and shortcuts", link: "/guide/settings" },
+                    { text: "Skills for AI agents", link: "/guide/ai-skills" },
                 ],
             },
             {

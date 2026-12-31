@@ -1,17 +1,31 @@
 <script setup lang="ts">
-import { reactive, ref } from "vue";
+import { onMounted, ref } from "vue";
 
 import Button from "@/components/ui/Button.vue";
 import { errorMessage } from "@/lib/ipc";
+import { local } from "@/lib/local";
 import * as sounds from "@/lib/sounds";
 import type { SoundKind } from "@/lib/sounds";
+import { useAppearanceStore } from "@/stores/appearance";
 
 const kinds = Object.keys(sounds.SOUNDS) as SoundKind[];
 const muted = ref(sounds.isMuted());
+const appearance = useAppearanceStore();
+function toggle() {
+    sounds.setMuted((muted.value = !muted.value));
+    appearance.save();
+}
 const error = ref<string | null>(null);
-const names = reactive(
-    Object.fromEntries(kinds.map((k) => [k, sounds.customSound(k)?.name ?? null])),
-);
+const names = ref<Record<string, string>>({});
+
+async function refresh() {
+    try {
+        names.value = (await local.config()).sounds;
+    } catch (err) {
+        error.value = errorMessage(err);
+    }
+}
+onMounted(refresh);
 
 async function choose(kind: SoundKind, event: Event) {
     const input = event.target as HTMLInputElement;
@@ -21,23 +35,23 @@ async function choose(kind: SoundKind, event: Event) {
     error.value = null;
     try {
         await sounds.saveSound(kind, file);
-        names[kind] = file.name;
+        await refresh();
         sounds.play(kind, { force: true });
     } catch (err) {
         error.value = errorMessage(err);
     }
 }
 
-function reset(kind: SoundKind) {
-    sounds.resetSound(kind);
-    names[kind] = null;
+async function reset(kind: SoundKind) {
+    await local.removeSound(kind).catch((err) => (error.value = errorMessage(err)));
+    await refresh();
 }
 </script>
 
 <template>
     <div>
         <label class="text-mut my-2 flex items-center gap-2">
-            <input type="checkbox" :checked="!muted" @change="sounds.setMuted((muted = !muted))" />
+            <input type="checkbox" :checked="!muted" @change="toggle" />
             Play sounds while this window is open
         </label>
         <p v-if="error" role="alert" class="text-warn mb-2">{{ error }}</p>

@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 
 import Button from "@/components/ui/Button.vue";
 import { errorMessage, pickFolder } from "@/lib/ipc";
+import { local } from "@/lib/local";
 import { useSkillsStore } from "@/stores/skills";
 
 const store = useSkillsStore();
@@ -35,6 +36,12 @@ async function browse() {
     const folder = await pickFolder();
     if (folder) await save([...store.folders, folder]);
 }
+
+const own = ref<string | null>(null);
+void local
+    .config()
+    .then((config) => (own.value = config.skillsDir))
+    .catch(() => {});
 </script>
 
 <template>
@@ -52,6 +59,13 @@ async function browse() {
                 </Button>
             </li>
         </ul>
+        <p v-if="own && !store.folders.includes(own)" class="text-mut mt-2">
+            Antro ships skills that teach an agent to change its appearance and sounds and to set up
+            a server.
+            <Button variant="outline" size="sm" @click="save([...store.folders, own])">
+                Add them
+            </Button>
+        </p>
         <form class="mt-2 flex flex-wrap gap-2" @submit.prevent="add">
             <input
                 v-model="typed"

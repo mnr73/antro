@@ -5,6 +5,8 @@ pub mod core;
 pub mod db;
 pub mod error;
 pub mod events;
+#[cfg(feature = "desktop")]
+mod local_config;
 pub mod manager;
 pub mod permissions;
 pub mod projects;
