@@ -28,7 +28,7 @@ const MAX_SEARCHED: usize = 200_000;
 const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 /// Dependency, build and cache folders: never scanned on our own. They can still be opened by
 /// hand in the file panel, which reads one folder at a time.
-const SKIPPED: [&str; 26] = [
+pub(crate) const SKIPPED: [&str; 26] = [
     ".git",
     "node_modules",
     "bower_components",
@@ -168,7 +168,7 @@ fn nested_repos(dir: &Path, depth: u8, found: &mut BTreeSet<PathBuf>) {
 }
 
 /// Paths a tool call names: its file arguments, and absolute paths inside a shell command.
-fn paths(input: &Value, cwd: &Path) -> Vec<PathBuf> {
+pub(crate) fn paths(input: &Value, cwd: &Path) -> Vec<PathBuf> {
     const KEYS: [&str; 5] = ["file_path", "filePath", "notebook_path", "path", "workdir"];
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let mut found: Vec<PathBuf> = KEYS
@@ -189,7 +189,7 @@ fn paths(input: &Value, cwd: &Path) -> Vec<PathBuf> {
     found
 }
 
-fn writes(tool: &str) -> bool {
+pub(crate) fn writes(tool: &str) -> bool {
     let tool = tool.to_ascii_lowercase();
     ["edit", "write", "patch"].iter().any(|w| tool.contains(w)) && !tool.contains("todo")
 }

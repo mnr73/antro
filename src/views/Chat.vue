@@ -18,25 +18,29 @@ import CopyButton from "@/components/CopyButton.vue";
 import FilesPanel from "@/components/FilesPanel.vue";
 import HistoryTab from "@/components/HistoryTab.vue";
 import ModelPicker from "@/components/ModelPicker.vue";
+import SkillPicker from "@/components/SkillPicker.vue";
 import StatusPill from "@/components/StatusPill.vue";
 import TitleInput from "@/components/TitleInput.vue";
 import ToolCard from "@/components/ToolCard.vue";
 import UsageBadges from "@/components/UsageBadges.vue";
+import UsedSkillsPanel, { type UsedSkill } from "@/components/UsedSkillsPanel.vue";
 import Button from "@/components/ui/Button.vue";
 import { agentIdentity } from "@/lib/agents";
 import { textDirection } from "@/lib/direction";
 import { errorMessage, ipc, onFilesDropped, openExternal } from "@/lib/ipc";
 import { renderMarkdown } from "@/lib/markdown";
 import { pathReference } from "@/lib/reference";
+import { splitSkills, withSkills } from "@/lib/skills";
 import { useAccountStore } from "@/stores/account";
 import { useAgentsStore } from "@/stores/agents";
 import { useChatStore } from "@/stores/chat";
 import { useLoginsStore } from "@/stores/logins";
 import { usePermissionsStore } from "@/stores/permissions";
 import { useSessionsStore } from "@/stores/sessions";
+import { useSkillsStore } from "@/stores/skills";
 import { useUiStore } from "@/stores/ui";
 import { useWorkspaceStore } from "@/stores/workspace";
-import type { Approval } from "@/types/models";
+import type { Approval, SkillActivity } from "@/types/models";
 
 const ui = useUiStore();
 const sessions = useSessionsStore();
@@ -65,7 +69,10 @@ const confirmingDelete = ref(false);
 const workspace = useWorkspaceStore();
 const TABS = { chat: "Chat", changes: "Changes", history: "Graph" } as const;
 const tab = ref<keyof typeof TABS>("chat");
-const showFiles = ref(false);
+/** The one side panel that is open. */
+const panel = ref<"files" | "skills" | null>(null);
+const togglePanel = (name: "files" | "skills") =>
+    (panel.value = panel.value === name ? null : name);
 const changeCount = computed(() =>
     (workspace.entry(ui.activeSessionId ?? "").repos ?? []).reduce(
         (n, r) => n + r.staged.length + r.unstaged.length,
@@ -110,6 +117,60 @@ const { triggerResize } = useTextareaAutosize({
 });
 // A hidden textarea has no height to measure.
 watch(tab, () => nextTick(triggerResize));
+
+const skills = useSkillsStore();
+const activity = computed(() => skills.activity[ui.activeSessionId ?? ""] ?? []);
+const activityByCall = computed(() => {
+    const calls = new Map<string, SkillActivity[]>();
+    for (const a of activity.value) calls.set(a.callId, [...(calls.get(a.callId) ?? []), a]);
+    return calls;
+});
+/** Every skill the session used, writing outranking reading. */
+const used = computed(() => {
+    const found = new Map<string, UsedSkill>();
+    for (const { name, path, action } of activity.value) {
+        if (found.get(name)?.action !== "written") found.set(name, { name, path, action });
+    }
+    return [...found.values()];
+});
+const finished = computed(
+    () => entries.value.filter((e) => e.kind === "tool" && e.status !== "running").length,
+);
+watch(
+    [() => ui.activeSessionId, finished, () => skills.folders],
+    ([id]) => {
+        if (id) void skills.loadActivity(id);
+    },
+    { immediate: true },
+);
+void skills.load();
+watch(
+    () => session.value?.projectId,
+    (id) => {
+        if (id) void skills.loadDefaults(id);
+    },
+    { immediate: true },
+);
+
+/** The project's defaults apply to a new session until the reader changes the choice. */
+const selectedSkills = computed(() => {
+    const current = session.value;
+    if (!current) return [];
+    const own = skills.chosen[current.id];
+    return own ?? (entries.value.length ? [] : (skills.defaults[current.projectId] ?? []));
+});
+function toggleSkill(path: string) {
+    const now = selectedSkills.value;
+    skills.chosen[session.value!.id] = now.includes(path)
+        ? now.filter((p) => p !== path)
+        : [...now, path];
+}
+
+/** Whether a skill asked for at entry `index` was read afterwards. */
+function wasRead(index: number, path: string) {
+    const later = new Set(entries.value.slice(index).map((e) => e.id));
+    return activity.value.some((a) => a.path === path && later.has(a.callId));
+}
 
 const account = useAccountStore();
 const logins = useLoginsStore();
@@ -193,7 +254,9 @@ const start = computed(() => from.value ?? Math.max(0, entries.value.length - PA
 const visible = computed(() => entries.value.slice(start.value));
 const questions = computed(() =>
     entries.value.flatMap((e, index) =>
-        e.kind === "message" && e.role === "user" ? [{ index, text: e.content }] : [],
+        e.kind === "message" && e.role === "user"
+            ? [{ index, text: splitSkills(e.content).text }]
+            : [],
     ),
 );
 
@@ -267,14 +330,17 @@ async function send() {
     const id = ui.activeSessionId;
     const text = draft.value;
     if (!id || !text.trim() || busy.value) return;
+    const asked = selectedSkills.value;
     chat.drafts[id] = "";
+    skills.chosen[id] = [];
     pinned = true;
     from.value = null;
     await attempt(async () => {
         try {
-            await sessions.send(id, text);
+            await sessions.send(id, withSkills(text, asked));
         } catch (err) {
             chat.drafts[id] = text;
+            skills.chosen[id] = asked;
             throw err;
         }
     });
@@ -368,14 +434,6 @@ const remove = () =>
                 </span>
                 <StatusPill :state="session.state" />
             </div>
-            <Button
-                :variant="showFiles ? 'outline' : 'ghost'"
-                size="sm"
-                :aria-pressed="showFiles"
-                @click="showFiles = !showFiles"
-            >
-                Files
-            </Button>
             <Button v-if="busy" variant="outline" size="sm" @click="stop">Stop</Button>
             <Button v-if="confirmingDelete" variant="danger" size="sm" @click="remove">
                 Confirm delete
@@ -399,6 +457,26 @@ const remove = () =>
                     {{ changeCount }}
                 </span>
             </Button>
+            <div class="ml-auto flex gap-1">
+                <Button
+                    :variant="panel === 'files' ? 'outline' : 'ghost'"
+                    size="sm"
+                    :aria-pressed="panel === 'files'"
+                    @click="togglePanel('files')"
+                >
+                    Files
+                </Button>
+                <Button
+                    v-if="used.length"
+                    :variant="panel === 'skills' ? 'outline' : 'ghost'"
+                    size="sm"
+                    :aria-pressed="panel === 'skills'"
+                    @click="togglePanel('skills')"
+                >
+                    Used skills
+                    <span class="text-claude ml-1">{{ used.length }}</span>
+                </Button>
+            </div>
         </nav>
 
         <div class="flex min-h-0 flex-1">
@@ -439,14 +517,52 @@ const remove = () =>
                                     v-for="(entry, offset) in visible"
                                     :key="`${entry.kind}:${entry.id}`"
                                 >
-                                    <ToolCard v-if="entry.kind === 'tool'" :tool="entry" />
+                                    <ToolCard
+                                        v-if="entry.kind === 'tool'"
+                                        :tool="entry"
+                                        :skills="activityByCall.get(entry.id)"
+                                    />
                                     <div
                                         v-else-if="entry.role === 'user'"
                                         :data-index="start + offset"
                                         class="bg-ring/15 border-ring rounded-card prose-chat text-ink max-w-[85%] self-end border-s-4 px-3.5 py-2 whitespace-pre-wrap"
-                                        :dir="textDirection(entry.content)"
+                                        :dir="textDirection(splitSkills(entry.content).text)"
                                     >
-                                        {{ entry.content }}
+                                        {{ splitSkills(entry.content).text }}
+                                        <span
+                                            v-if="splitSkills(entry.content).paths.length"
+                                            class="mt-1.5 flex flex-wrap gap-1.5"
+                                            dir="ltr"
+                                        >
+                                            <span
+                                                v-for="path in splitSkills(entry.content).paths"
+                                                :key="path"
+                                                class="border-line-2 flex items-center gap-1.5 rounded-full border px-2 text-[11px] whitespace-nowrap"
+                                                :title="path"
+                                            >
+                                                {{ skills.nameOf(path) }}
+                                                <span
+                                                    v-if="wasRead(start + offset, path)"
+                                                    class="text-ok"
+                                                    >read</span
+                                                >
+                                                <span v-else-if="busy" class="text-faint"
+                                                    >waiting</span
+                                                >
+                                                <button
+                                                    v-else
+                                                    type="button"
+                                                    class="text-warn"
+                                                    title="Ask for it again with your next message"
+                                                    @click="
+                                                        selectedSkills.includes(path) ||
+                                                        toggleSkill(path)
+                                                    "
+                                                >
+                                                    not read · ask again
+                                                </button>
+                                            </span>
+                                        </span>
                                     </div>
                                     <div v-else>
                                         <div
@@ -513,6 +629,18 @@ const remove = () =>
                         <div
                             class="bg-panel-2 border-line rounded-card focus-within:border-ring mx-auto max-w-[732px] border p-2 flex flex-col gap-1"
                         >
+                            <div v-if="selectedSkills.length" class="flex flex-wrap gap-1.5 px-1">
+                                <button
+                                    v-for="path in selectedSkills"
+                                    :key="path"
+                                    type="button"
+                                    class="border-ring text-claude rounded-full border px-2 text-[11px]"
+                                    :title="`Remove ${path}`"
+                                    @click="toggleSkill(path)"
+                                >
+                                    {{ skills.nameOf(path) }} ×
+                                </button>
+                            </div>
                             <textarea
                                 ref="composer"
                                 v-model="draft"
@@ -528,6 +656,12 @@ const remove = () =>
                                 @keydown="onKeydown"
                             />
                             <div class="flex flex-wrap items-center justify-end gap-2">
+                                <SkillPicker
+                                    class="mr-auto"
+                                    :project-id="session.projectId"
+                                    :selected="selectedSkills"
+                                    @toggle="toggleSkill"
+                                />
                                 <select
                                     v-if="approvals.length"
                                     aria-label="Approval mode"
@@ -568,11 +702,12 @@ const remove = () =>
                 </div>
             </div>
             <FilesPanel
-                v-if="showFiles"
+                v-if="panel === 'files'"
                 :key="session.id"
                 :session-id="session.id"
                 @insert="insert"
             />
+            <UsedSkillsPanel v-else-if="panel === 'skills'" :skills="used" />
         </div>
     </div>
 </template>

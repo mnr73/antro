@@ -2,6 +2,7 @@
 import { ref } from "vue";
 
 import PermissionLog from "@/components/PermissionLog.vue";
+import SkillSettings from "@/components/SkillSettings.vue";
 import SoundSettings from "@/components/SoundSettings.vue";
 import Button from "@/components/ui/Button.vue";
 import { errorMessage, ipc } from "@/lib/ipc";
@@ -52,6 +53,7 @@ async function sendTestEvent() {
             </p>
         </section>
 
+        <SkillSettings />
         <SoundSettings />
 
         <section class="border-line mt-5 border-t pt-4">

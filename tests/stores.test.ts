@@ -8,6 +8,7 @@ import { textDirection } from "@/lib/direction";
 import { folderName, relativeTime, revealControls, timeUntil } from "@/lib/format";
 import { addCommits, newGraph, openEdges } from "@/lib/graph";
 import { renderMarkdown } from "@/lib/markdown";
+import { splitSkills, withSkills } from "@/lib/skills";
 import { soundPicker } from "@/lib/sounds";
 import { treeRows } from "@/lib/tree";
 import { useChatStore } from "@/stores/chat";
@@ -290,5 +291,17 @@ describe("workspace helpers", () => {
         expect(graph.graph.width).toBe(2);
         expect(graph.graph.edges).toHaveLength(4);
         expect(openEdges(graph)).toEqual([]);
+    });
+});
+
+describe("skill requests", () => {
+    it("are added to a message and taken apart again", () => {
+        const sent = withSkills("do it", ["/s/a/SKILL.md", "/s/b/SKILL.md"]);
+        expect(splitSkills(sent)).toEqual({
+            text: "do it",
+            paths: ["/s/a/SKILL.md", "/s/b/SKILL.md"],
+        });
+        expect(withSkills("do it", [])).toBe("do it");
+        expect(splitSkills("do it")).toEqual({ text: "do it", paths: [] });
     });
 });

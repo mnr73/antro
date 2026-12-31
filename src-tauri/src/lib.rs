@@ -11,6 +11,7 @@ pub mod repo;
 pub mod secrets;
 pub mod sessions;
 pub mod settings;
+pub mod skills;
 pub mod supervisor;
 pub mod transcript;
 pub mod usage;

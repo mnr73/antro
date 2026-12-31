@@ -23,6 +23,8 @@ import type {
     ProjectInput,
     Repo,
     Session,
+    Skill,
+    SkillActivity,
     TerminalSession,
     UsageSummary,
 } from "@/types/models";
@@ -71,6 +73,10 @@ export const ipc = {
         call<FileMatch[]>("search_files", { sessionId, query }),
     readFile: (sessionId: string, root: string, path: string) =>
         call<FileText>("read_file", { sessionId, root, path }),
+    getSetting: (key: string) => call<string | null>("get_setting", { key }),
+    setSetting: (key: string, value: string) => call<void>("set_setting", { key, value }),
+    listSkills: () => call<Skill[]>("list_skills"),
+    sessionSkills: (sessionId: string) => call<SkillActivity[]>("session_skills", { sessionId }),
     listAccounts: () => call<Login[]>("list_accounts"),
     addAccount: (agent: string, name: string, configDir: string) =>
         call<Login>("add_account", { agent, name, configDir }),

@@ -10,11 +10,15 @@ import Failed from "~icons/lucide/x";
 import { formatCommand, formatTimeout } from "@/lib/command";
 import { textDirection } from "@/lib/direction";
 import { revealControls } from "@/lib/format";
-import type { Entry } from "@/types/models";
+import type { Entry, SkillActivity } from "@/types/models";
 
 import CopyButton from "./CopyButton.vue";
 
-const props = defineProps<{ tool: Extract<Entry, { kind: "tool" }> }>();
+const props = defineProps<{
+    tool: Extract<Entry, { kind: "tool" }>;
+    /** Skills this call read or wrote. */
+    skills?: SkillActivity[];
+}>();
 
 /** The most telling argument, whatever the tool calls it. */
 const target = computed(() => {
@@ -71,6 +75,17 @@ const STATUS = {
             <span class="text-ink shrink-0">{{ tool.name }}</span>
             <span class="text-mut min-w-0 flex-1 truncate font-mono text-[12px]" dir="ltr">
                 {{ target }}
+            </span>
+            <span
+                v-for="s in skills"
+                :key="`${s.action}:${s.name}`"
+                class="shrink-0 rounded-full border px-2 text-[11px]"
+                :class="
+                    s.action === 'written' ? 'border-codex text-codex' : 'border-ring text-claude'
+                "
+                :title="s.path"
+            >
+                Skill {{ s.action }}: {{ s.name }}
             </span>
             <span class="text-faint text-[12px]">{{ STATUS[tool.status].label }}</span>
         </summary>

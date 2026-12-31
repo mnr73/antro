@@ -16,7 +16,7 @@ use crate::{
     projects::{self, ProjectInput},
     repo,
     sessions::{self, NewSession},
-    settings, usage, workspace,
+    settings, skills, usage, workspace,
 };
 
 pub struct Core {
@@ -50,6 +50,13 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
 }
 
 impl Core {
+    async fn skill_folders(&self) -> Result<Vec<String>> {
+        let value = settings::get(&self.db, skills::FOLDERS).await?;
+        Ok(value
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default())
+    }
+
     async fn trace(&self, session_id: &str) -> Result<workspace::Trace> {
         let session = sessions::get(&self.db, session_id).await?;
         let calls: Vec<(String, String)> =
@@ -236,6 +243,34 @@ impl Core {
                 let root: PathBuf = arg(params, "root")?;
                 let path: String = arg(params, "path")?;
                 json(blocking(move || workspace::read_file(&trace, &root, &path)).await??)
+            }
+            "list_skills" => {
+                let folders = self.skill_folders().await?;
+                json(blocking(move || skills::list(&folders)).await?)
+            }
+            "session_skills" => {
+                let id = session()?;
+                let folders = self.skill_folders().await?;
+                let cwd = PathBuf::from(sessions::get(&self.db, &id).await?.cwd);
+                let rows: Vec<(String, String, String)> = sqlx::query_as(
+                    "SELECT id, name, input FROM tool_calls
+                     WHERE session_id = ?1 AND status = 'ok' ORDER BY seq",
+                )
+                .bind(id)
+                .fetch_all(&self.db)
+                .await?;
+                let calls: Vec<skills::Call> = rows
+                    .into_iter()
+                    .map(|(id, name, input)| skills::Call {
+                        id,
+                        name,
+                        input: serde_json::from_str(&input).unwrap_or_default(),
+                    })
+                    .collect();
+                json(
+                    blocking(move || skills::activity(&calls, &cwd, &skills::list(&folders)))
+                        .await?,
+                )
             }
             "get_setting" => {
                 let key: String = arg(params, "key")?;

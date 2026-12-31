@@ -232,3 +232,19 @@ export interface FileText {
     binary: boolean;
     truncated: boolean;
 }
+
+export interface Skill {
+    name: string;
+    description: string;
+    /** The `SKILL.md` itself. */
+    path: string;
+    folder: string;
+    size: number;
+}
+
+export interface SkillActivity {
+    callId: string;
+    name: string;
+    path: string;
+    action: "read" | "written";
+}

@@ -187,6 +187,12 @@ variables removed). The default sign-in gets no variable. A session keeps its ac
 one workspace's conversation never continues under another. Projects have a default account.
 Sign-in is done with the official CLI in a terminal (ADR 0003).
 
+### Skills
+
+The user registers folders holding `SKILL.md` files. Chosen skills are asked for in plain English
+appended to the message, so every agent understands it. Which skills a session read or wrote is
+worked out from its successful tool calls (`session_skills`); an indirect read is not seen.
+
 ### Terminal sessions
 
 An adapter may list conversations started in the agent's own terminal and read their history.
