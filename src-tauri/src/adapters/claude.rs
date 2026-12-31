@@ -131,7 +131,7 @@ impl AgentAdapter for ClaudeCodeAdapter {
             resume: true,
             model_selection: true,
             permissions: true,
-            multi_dir: false,
+            multi_dir: true,
             accounts: true,
             approvals: &Approval::ALL, // Phase 6
             account: true,
@@ -209,6 +209,9 @@ impl AgentAdapter for ClaudeCodeAdapter {
             Approval::Auto => "auto",
         };
         command.args(["--permission-mode", mode]);
+        for dir in &config.add_dirs {
+            command.arg(format!("--add-dir={}", dir.display()));
+        }
         if let Some(model) = &config.model {
             command.arg(format!("--model={model}"));
         }
@@ -573,6 +576,7 @@ mod tests {
             effort: None,
             approval: Approval::Ask,
             resume: None,
+            add_dirs: Vec::new(),
         }
     }
 
@@ -657,6 +661,7 @@ mod tests {
             effort: None,
             approval: Approval::Ask,
             resume: None,
+            add_dirs: Vec::new(),
         });
         let args: Vec<_> = command.get_args().map(|a| a.to_string_lossy()).collect();
         assert!(!args.iter().any(|a| a.starts_with("--dangerously")));

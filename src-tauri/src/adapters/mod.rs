@@ -148,6 +148,8 @@ pub struct LaunchConfig {
     pub effort: Option<String>,
     pub approval: Approval,
     pub resume: Option<String>,
+    /// Folders beyond `cwd` the agent may work in.
+    pub add_dirs: Vec<PathBuf>,
 }
 
 #[derive(Debug, PartialEq)]

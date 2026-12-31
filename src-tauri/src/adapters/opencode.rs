@@ -122,7 +122,7 @@ impl AgentAdapter for OpenCodeAdapter {
             resume: true,
             model_selection: true,
             permissions: true,
-            multi_dir: false,
+            multi_dir: true,
             accounts: false,
             // It has nothing between asking and not asking.
             approvals: &[Approval::Ask, Approval::All],
@@ -336,6 +336,7 @@ enum Step {
 struct Acp {
     session_id: String,
     cwd: PathBuf,
+    add_dirs: Vec<PathBuf>,
     model: Option<String>,
     effort: Option<String>,
     resume: Option<String>,
@@ -358,10 +359,20 @@ struct Acp {
 }
 
 impl Acp {
+    /// Where a conversation works, as `session/new` and `session/resume` take it.
+    fn location(&self) -> Value {
+        let mut params = json!({ "cwd": self.cwd, "mcpServers": [] });
+        if !self.add_dirs.is_empty() {
+            params["additionalDirectories"] = json!(self.add_dirs);
+        }
+        params
+    }
+
     fn new(session_id: &str, config: &LaunchConfig) -> Self {
         Self {
             session_id: session_id.into(),
             cwd: config.cwd.clone(),
+            add_dirs: config.add_dirs.clone(),
             model: config.model.clone(),
             effort: config.effort.clone(),
             resume: config.resume.clone(),
@@ -460,10 +471,14 @@ impl Acp {
             // `resume`, unlike `load`, does not replay the history at us.
             Some(native) => {
                 self.native = native.clone();
-                let params = json!({ "sessionId": native, "cwd": self.cwd, "mcpServers": [] });
+                let mut params = self.location();
+                params["sessionId"] = json!(native);
                 self.call("session/resume", params)
             }
-            None => self.call("session/new", json!({ "cwd": self.cwd, "mcpServers": [] })),
+            None => {
+                let params = self.location();
+                self.call("session/new", params)
+            }
         };
         vec![Output::Reply(line)]
     }
@@ -677,6 +692,7 @@ mod tests {
             effort: None,
             approval: Approval::Ask,
             resume: resume.map(str::to_owned),
+            add_dirs: Vec::new(),
         }
     }
 

@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashMap,
+    path::PathBuf,
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc, Mutex, MutexGuard, PoisonError,
@@ -25,10 +26,12 @@ use crate::{
     events::{AntroEvent, Decision, EventBus, LogLevel, Role, SessionState, ToolStatus},
     permissions::{self, NewRequest},
     projects,
-    sessions::{self, NewSession, Session},
+    session_repos::{self, Linked},
+    sessions::{self, Created, NewSession, Session},
     supervisor,
     transcript::{self, Entry},
     usage,
+    worktrees::Setup,
 };
 
 #[derive(Serialize)]
@@ -77,6 +80,8 @@ pub struct SessionManager {
     generation: AtomicU64,
     /// Serialises send, stop and delete so they cannot interleave.
     ops: tokio::sync::Mutex<()>,
+    /// Where session worktrees are made.
+    worktrees: PathBuf,
 }
 
 impl SessionManager {
@@ -89,7 +94,13 @@ impl SessionManager {
             live: LiveMap::default(),
             generation: AtomicU64::new(0),
             ops: tokio::sync::Mutex::new(()),
+            worktrees: std::env::temp_dir().join("antro-worktrees"),
         }
+    }
+
+    pub fn with_worktrees(mut self, dir: PathBuf) -> Self {
+        self.worktrees = dir;
+        self
     }
 
     pub fn adapters(&self) -> &[Arc<dyn AgentAdapter>] {
@@ -132,13 +143,91 @@ impl SessionManager {
         accounts::add(&self.db, agent, name, config_dir, &default_dir).await
     }
 
-    pub async fn create(&self, new: NewSession) -> Result<Session> {
-        self.adapter_for(
-            &new.agent,
-            sessions::choice(new.account_id.clone()).as_deref(),
-        )
-        .await?;
-        sessions::create(&self.db, new).await
+    pub async fn create(&self, new: NewSession) -> Result<Created> {
+        let adapter = self
+            .adapter_for(
+                &new.agent,
+                sessions::choice(new.account_id.clone()).as_deref(),
+            )
+            .await?;
+        if !new.linked.is_empty() && !adapter.capabilities().multi_dir {
+            return Err(Error::Invalid(format!(
+                "{} works in one folder only",
+                adapter.display_name()
+            )));
+        }
+        let (worktree, linked) = (new.worktree.clone(), new.linked.clone());
+        let session = sessions::create(&self.db, new).await?;
+        match self.set_up(&session, worktree, &linked).await {
+            Ok(warnings) => Ok(Created {
+                session: sessions::get(&self.db, &session.id).await?,
+                warning: (!warnings.is_empty()).then(|| warnings.join("\n")),
+            }),
+            // All or nothing: a session missing a folder it was meant to have would be a trap.
+            Err(err) => {
+                session_repos::discard_new(&self.db, &session.id).await;
+                sessions::delete(&self.db, &session.id).await?;
+                Err(err)
+            }
+        }
+    }
+
+    async fn set_up(
+        &self,
+        session: &Session,
+        worktree: Option<Setup>,
+        linked: &[Linked],
+    ) -> Result<Vec<String>> {
+        let mut warnings = Vec::new();
+        if let Some(setup) = worktree {
+            let warning = session_repos::isolate(
+                &self.db,
+                &self.worktrees,
+                &session.id,
+                &session.cwd,
+                &setup,
+            )
+            .await?;
+            warnings.extend(warning);
+        }
+        for folder in linked {
+            let warning =
+                session_repos::attach(&self.db, &self.worktrees, &session.id, folder).await?;
+            warnings.extend(warning);
+        }
+        Ok(warnings)
+    }
+
+    async fn ensure_idle(&self, session_id: &str) -> Result<()> {
+        if is_busy(&sessions::get(&self.db, session_id).await?.state) {
+            return Err(Error::Invalid(
+                "wait for the current turn to finish first".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Attaches a folder to a session. The next turn resumes the conversation with it.
+    pub async fn attach(&self, session_id: &str, folder: &Linked) -> Result<Option<String>> {
+        self.ensure_idle(session_id).await?;
+        let session = sessions::get(&self.db, session_id).await?;
+        if !self.adapter(&session.agent)?.capabilities().multi_dir {
+            return Err(Error::Invalid("this agent works in one folder only".into()));
+        }
+        // Outside the lock: a setup command must not hold up other sessions.
+        let warning = session_repos::attach(&self.db, &self.worktrees, session_id, folder).await?;
+        let _guard = self.ops.lock().await;
+        if self.ensure_idle(session_id).await.is_ok() {
+            self.stop_locked(session_id).await;
+        }
+        Ok(warning)
+    }
+
+    pub async fn detach(&self, session_id: &str, repo_path: &str) -> Result<()> {
+        let _guard = self.ops.lock().await;
+        self.ensure_idle(session_id).await?;
+        self.stop_locked(session_id).await;
+        session_repos::detach(&self.db, session_id, repo_path).await
     }
 
     pub async fn terminal_sessions(&self) -> Result<Vec<TerminalEntry>> {
@@ -194,6 +283,7 @@ impl SessionManager {
                 model: None,
                 effort: None,
                 account_id,
+                ..Default::default()
             },
         )
         .await?;
@@ -332,6 +422,7 @@ impl SessionManager {
             effort: session.effort.clone(),
             approval: session_task.approval,
             resume: session.native_session_id.clone(),
+            add_dirs: session_repos::extra_dirs(&self.db, session_id).await?,
         };
         let child = match supervisor::spawn(adapter.command(&config)) {
             Ok(child) => child,
@@ -431,6 +522,7 @@ impl SessionManager {
     pub async fn delete(&self, session_id: &str) -> Result<()> {
         let _guard = self.ops.lock().await;
         self.stop_locked(session_id).await;
+        session_repos::remove_worktrees(&self.db, session_id).await?;
         sessions::delete(&self.db, session_id).await
     }
 
@@ -906,10 +998,11 @@ done
                 model: None,
                 effort: None,
                 account_id: None,
+                ..Default::default()
             })
             .await
             .unwrap();
-        (manager, session.id)
+        (manager, session.session.id)
     }
 
     async fn until(mut done: impl AsyncFnMut() -> bool) {
@@ -1126,9 +1219,11 @@ done
                 model: Some("opencode/deepseek-v4.1-flash-free".into()),
                 effort: Some("low".into()),
                 account_id: None,
+                ..Default::default()
             })
             .await
             .unwrap()
+            .session
             .id;
         let turn = async |text: &str| {
             let mut asked = 0;
@@ -1225,9 +1320,11 @@ done
                 model: None,
                 effort: None,
                 account_id: Some(account.id.clone()),
+                ..Default::default()
             })
             .await
-            .unwrap();
+            .unwrap()
+            .session;
         for id in [&session.id, &first] {
             manager.send(id, "hi").await.unwrap();
             until(async || state(&manager, id).await == "idle").await;
@@ -1242,6 +1339,92 @@ done
         manager.delete(&session.id).await.unwrap();
         accounts::remove(&manager.db, &account.id).await.unwrap();
         assert!(folder.is_dir());
+        manager.stop_all().await;
+    }
+
+    #[tokio::test]
+    async fn worktrees_and_attached_folders_keep_unsaved_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let (manager, _) = setup(dir.path()).await;
+        let manager = manager.with_worktrees(dir.path().join("trees"));
+        let git = |at: &std::path::Path, args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .arg("-C")
+                .arg(at)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(status.success(), "{args:?}");
+        };
+        let repo = dir.path().join("repo");
+        let other = dir.path().join("other");
+        std::fs::create_dir_all(&repo).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(repo.join("a.txt"), "one").unwrap();
+        std::fs::write(repo.join(".env"), "SECRET=1").unwrap();
+        git(&repo, &["init", "-q", "-b", "trunk"]);
+        git(&repo, &["add", "a.txt"]);
+        git(&repo, &["commit", "-qm", "first"]);
+        let input = crate::projects::ProjectInput {
+            name: "repo".into(),
+            description: String::new(),
+            path: repo.to_str().unwrap().into(),
+            preferred_agent: None,
+            preferred_model: None,
+            account_id: None,
+            instructions: String::new(),
+        };
+        let project = projects::create(&manager.db, input).await.unwrap();
+        let new = |linked| NewSession {
+            project_id: project.id.clone(),
+            agent: "claude".into(),
+            worktree: Some(Setup {
+                copy: ".env*".into(),
+                run: "touch ran".into(),
+            }),
+            linked,
+            ..Default::default()
+        };
+
+        // A folder that cannot be attached leaves no session and no worktree behind.
+        let missing = Linked {
+            path: "/no/such/folder".into(),
+            worktree: None,
+        };
+        assert!(manager.create(new(vec![missing])).await.is_err());
+        assert_eq!(sessions::list(&manager.db).await.unwrap().len(), 1);
+
+        let linked = Linked {
+            path: other.to_str().unwrap().into(),
+            worktree: None,
+        };
+        let made = manager.create(new(vec![linked])).await.unwrap();
+        assert_eq!(made.warning, None);
+        let tree = std::path::PathBuf::from(&made.session.cwd);
+        assert!(tree.starts_with(dir.path().join("trees")));
+        assert_eq!(
+            std::fs::read_to_string(tree.join(".env")).unwrap(),
+            "SECRET=1"
+        );
+        assert!(tree.join("a.txt").is_file() && tree.join("ran").is_file());
+
+        let id = made.session.id;
+        manager.send(&id, "hi").await.unwrap();
+        until(async || state(&manager, &id).await == "idle").await;
+        let args = std::fs::read_to_string(tree.join("args.log")).unwrap();
+        let attached = other.canonicalize().unwrap();
+        assert!(args.contains(&format!("--add-dir={}", attached.display())));
+
+        // `ran` is untracked and not a copy, so it counts as work.
+        assert!(manager.delete(&id).await.is_err());
+        assert!(tree.is_dir());
+        std::fs::remove_file(tree.join("ran")).unwrap();
+        // The fake agent logs its arguments where it runs.
+        std::fs::remove_file(tree.join("args.log")).unwrap();
+        manager.delete(&id).await.unwrap();
+        assert!(!tree.exists());
+        assert!(other.is_dir() && repo.join(".env").is_file());
         manager.stop_all().await;
     }
 
@@ -1266,9 +1449,11 @@ done
                 model: Some("haiku".into()),
                 effort: None,
                 account_id: None,
+                ..Default::default()
             })
             .await
             .unwrap()
+            .session
             .id;
         let mut events = manager.bus.subscribe();
 
@@ -1345,9 +1530,11 @@ done
                 model: Some("haiku".into()),
                 effort: None,
                 account_id: None,
+                ..Default::default()
             })
             .await
             .unwrap()
+            .session
             .id;
 
         // Runs one turn, answering every request the same way; returns how many came.

@@ -162,6 +162,10 @@ highlighting are not built.
   lane per repo).
 - Capability matrix: show multi-repo only where the agent supports it.
 
+Status (2026-12-31): attaching folders and per-session worktrees are implemented and covered by
+core tests ([ADR 0009](adr/0009-worktrees.md)); not yet checked by hand. A merged multi-repo
+history was skipped by choice. Codex and Gemini multi-dir wiring waits for those adapters.
+
 **Exit gate**
 - [ ] A single session edits 3 repos; Changes lists all 5 files grouped by repo with correct totals.
 - [ ] History shows merged history + per-repo ahead/behind.

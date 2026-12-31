@@ -64,6 +64,10 @@ export interface NewSession {
     model: string | null;
     effort?: string | null;
     accountId?: string | null;
+    /** Present to give the session its own worktree of the project's repository. */
+    worktree?: Setup | null;
+    /** Other folders the agent may work in. */
+    linked?: LinkedFolder[];
 }
 
 export interface AgentInfo {
@@ -248,3 +252,24 @@ export interface SkillActivity {
     path: string;
     action: "read" | "written";
 }
+
+/** What to do in a new worktree. */
+export interface Setup {
+    copy: string;
+    run: string;
+}
+
+export interface LinkedFolder {
+    path: string;
+    worktree: Setup | null;
+}
+
+export interface SessionFolder {
+    /** As chosen: the original, never the worktree. */
+    repoPath: string;
+    role: "project" | "linked";
+    branch: string | null;
+    worktreePath: string | null;
+}
+
+export type CreatedSession = Session & { warning: string | null };

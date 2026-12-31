@@ -9,6 +9,7 @@ pub mod permissions;
 pub mod projects;
 pub mod repo;
 pub mod secrets;
+pub mod session_repos;
 pub mod sessions;
 pub mod settings;
 pub mod skills;
@@ -16,6 +17,7 @@ pub mod supervisor;
 pub mod transcript;
 pub mod usage;
 pub mod workspace;
+pub mod worktrees;
 
 use std::path::PathBuf;
 

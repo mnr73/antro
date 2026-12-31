@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useTemplateRef, watch } from "vue";
 
+import FolderPicker from "@/components/FolderPicker.vue";
 import ModelPicker from "@/components/ModelPicker.vue";
+import WorktreeSetup from "@/components/WorktreeSetup.vue";
 import Button from "@/components/ui/Button.vue";
-import { errorMessage } from "@/lib/ipc";
+import { errorMessage, ipc } from "@/lib/ipc";
+import { loadSetup, saveSetup } from "@/lib/worktreeSetup";
 import { useAgentsStore } from "@/stores/agents";
 import { useLoginsStore } from "@/stores/logins";
 import { useProjectsStore } from "@/stores/projects";
 import { useSessionsStore } from "@/stores/sessions";
 import { useUiStore } from "@/stores/ui";
+import type { LinkedFolder } from "@/types/models";
 
 const ui = useUiStore();
 const projects = useProjectsStore();
@@ -33,6 +37,28 @@ const accounts = computed(() => logins.forAgent(form.agent));
 /** A project default belonging to another agent does not apply. */
 const login = computed(() => accounts.value.find((l) => l.id === form.accountId)?.id ?? null);
 const usable = computed(() => agent.value?.detection.supported === true);
+const multiDir = computed(() => agent.value?.capabilities.multiDir === true);
+
+const projectPath = computed(() => projects.projects.find((p) => p.id === form.projectId)?.path);
+const isRepo = ref(false);
+const isolate = ref(false);
+const setup = reactive({ copy: ".env*", run: "" });
+const linked = ref<LinkedFolder[]>([]);
+
+watch(
+    () => [ui.newSessionFor === null, projectPath.value] as const,
+    async ([closed, path]) => {
+        isRepo.value = false;
+        isolate.value = false;
+        linked.value = [];
+        if (closed || !path) return;
+        const info = await ipc.inspectPath(path).catch(() => null);
+        const saved = await loadSetup(path);
+        if (path !== projectPath.value) return;
+        isRepo.value = !!info?.git;
+        Object.assign(setup, saved);
+    },
+);
 
 watch(
     () => ui.newSessionFor,
@@ -60,6 +86,7 @@ async function submit() {
     busy.value = true;
     error.value = null;
     try {
+        if (isolate.value) await saveSetup(projectPath.value!, setup);
         const session = await sessions.create({
             projectId: form.projectId,
             agent: form.agent,
@@ -67,6 +94,8 @@ async function submit() {
             model: form.model || null,
             effort: form.effort || null,
             accountId: login.value,
+            worktree: isolate.value ? { ...setup } : null,
+            linked: multiDir.value ? linked.value : [],
         });
         ui.newSessionFor = null;
         ui.openSession(session.id);
@@ -87,7 +116,7 @@ const field =
         class="border-line-2 bg-panel w-[500px] rounded-[14px] border p-0"
         @close="ui.newSessionFor = null"
     >
-        <form class="flex flex-col gap-4 p-6" @submit.prevent="submit">
+        <form class="flex max-h-[85vh] flex-col gap-4 overflow-y-auto p-6" @submit.prevent="submit">
             <h2 class="text-ink text-[17px] font-semibold">New session</h2>
             <p v-if="projects.projects.length === 0" class="text-mut">Create a project first.</p>
             <label class="text-mut flex flex-col gap-1.5">
@@ -137,6 +166,36 @@ const field =
                 :agent="form.agent"
                 :login="login"
             />
+            <div v-if="isRepo" class="flex flex-col gap-2">
+                <label class="text-mut flex items-center gap-2">
+                    <input v-model="isolate" type="checkbox" class="accent-ring" />
+                    Work in a separate worktree
+                </label>
+                <p class="text-faint text-[12px]">
+                    Its own copy on a new branch, so sessions do not edit the same files. It starts
+                    from the last commit; uncommitted changes stay where they are.
+                </p>
+                <WorktreeSetup v-if="isolate" :model-value="setup" />
+            </div>
+            <details v-if="multiDir">
+                <summary class="text-mut cursor-pointer">
+                    Other folders<span v-if="linked.length"> ({{ linked.length }})</span>
+                </summary>
+                <div class="mt-2 flex flex-col gap-2">
+                    <div
+                        v-for="(folder, i) in linked"
+                        :key="folder.path"
+                        class="text-ink flex items-center gap-2 font-mono text-[12px]"
+                    >
+                        <span class="min-w-0 flex-1 truncate" dir="ltr">{{ folder.path }}</span>
+                        <span v-if="folder.worktree" class="text-claude">worktree</span>
+                        <Button variant="ghost" size="sm" @click="linked.splice(i, 1)"
+                            >Remove</Button
+                        >
+                    </div>
+                    <FolderPicker label="Add folder" @add="linked.push($event)" />
+                </div>
+            </details>
             <p class="text-faint text-[12px]">
                 The agent loads this folder's own settings and hooks. Only use folders you trust.
             </p>

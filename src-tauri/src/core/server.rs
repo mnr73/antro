@@ -91,7 +91,8 @@ pub(super) async fn serve(data_dir: PathBuf, build: u64, idle_exit: Duration) ->
                 Arc::new(ClaudeCodeAdapter::default()),
                 Arc::new(OpenCodeAdapter::default()),
             ],
-        ),
+        )
+        .with_worktrees(data_dir.join("worktrees")),
         db,
         bus,
     });

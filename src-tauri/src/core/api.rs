@@ -14,7 +14,7 @@ use crate::{
     manager::SessionManager,
     permissions,
     projects::{self, ProjectInput},
-    repo,
+    repo, session_repos,
     sessions::{self, NewSession},
     settings, skills, usage, workspace,
 };
@@ -64,7 +64,18 @@ impl Core {
                 .bind(session_id.to_owned())
                 .fetch_all(&self.db)
                 .await?;
+        let folders = session_repos::list(&self.db, session_id).await?;
+        let (mut linked, mut worktrees) = (Vec::new(), Vec::new());
+        for folder in &folders {
+            if folder.worktree_path.is_some() {
+                worktrees.push(folder.dir());
+            } else if folder.role == "linked" {
+                linked.push(folder.dir());
+            }
+        }
         Ok(workspace::Trace {
+            linked,
+            worktrees,
             cwd: session.cwd.into(),
             started: session.created_at,
             tools: calls
@@ -121,6 +132,15 @@ impl Core {
             "create_session" => {
                 let input: NewSession = arg(params, "input")?;
                 json(self.sessions.create(input).await?)
+            }
+            "session_folders" => json(session_repos::list(&self.db, &session()?).await?),
+            "attach_folder" => {
+                let folder: session_repos::Linked = arg(params, "folder")?;
+                json(self.sessions.attach(&session()?, &folder).await?)
+            }
+            "detach_folder" => {
+                let path: String = arg(params, "path")?;
+                json(self.sessions.detach(&session()?, &path).await?)
             }
             "terminal_sessions" => json(self.sessions.terminal_sessions().await?),
             "import_session" => {

@@ -64,6 +64,10 @@ pub struct Trace {
     pub started: i64,
     /// Name and input of every tool call.
     pub tools: Vec<(String, Value)>,
+    /// Folders attached to the session.
+    pub linked: Vec<PathBuf>,
+    /// The session's own checkouts, attached or not.
+    pub worktrees: Vec<PathBuf>,
 }
 
 #[derive(Debug, Serialize)]
@@ -199,6 +203,13 @@ fn candidates(trace: &Trace) -> BTreeSet<PathBuf> {
     let mut found = BTreeSet::new();
     found.extend(repo_of(&trace.cwd));
     nested_repos(&trace.cwd, 2, &mut found);
+    found.extend(
+        trace
+            .linked
+            .iter()
+            .chain(&trace.worktrees)
+            .filter_map(|d| repo_of(d)),
+    );
     let dirs: BTreeSet<PathBuf> = trace
         .tools
         .iter()
@@ -346,8 +357,12 @@ pub fn repos(trace: &Trace) -> Vec<Repo> {
             let (staged, unstaged) = changes(&root);
             let since = format!("--since=@{}", trace.started / 1000);
             // Outside the working folder a session often only reads, so only an edit counts.
-            let within = root.starts_with(&trace.cwd) || trace.cwd.starts_with(&root);
-            let touched = written.contains(&root)
+            let within = root.starts_with(&trace.cwd)
+                || trace.cwd.starts_with(&root)
+                || trace.linked.iter().any(|d| d.starts_with(&root));
+            // A worktree is the session's own, so it is always worth showing.
+            let touched = trace.worktrees.contains(&root)
+                || written.contains(&root)
                 // Changes made through the shell leave no tool call naming the file.
                 || (within
                     && (staged
@@ -595,18 +610,21 @@ pub async fn run(trace: &Trace, root: &Path, action: &Action) -> Result<String> 
 /// The working folder, plus any repository the session changed outside it.
 pub fn roots(trace: &Trace) -> Vec<PathBuf> {
     let mut roots = vec![trace.cwd.clone()];
-    roots.extend(
-        repos(trace)
-            .into_iter()
-            .map(|r| r.root)
-            .filter(|r| !r.starts_with(&trace.cwd) && !trace.cwd.starts_with(r)),
-    );
+    let attached = trace.linked.iter().chain(&trace.worktrees).cloned();
+    for dir in attached.chain(repos(trace).into_iter().map(|r| r.root)) {
+        if !roots
+            .iter()
+            .any(|r| dir.starts_with(r) || trace.cwd.starts_with(&dir))
+        {
+            roots.push(dir);
+        }
+    }
     roots
 }
 
 /// `relative` under `root`, refusing anything (links included) that leads out of it.
 fn under(trace: &Trace, root: &Path, relative: &str) -> Result<PathBuf> {
-    if root != trace.cwd {
+    if root != trace.cwd && !trace.linked.iter().any(|d| d == root) {
         known(trace, root)?;
     }
     let full = root.join(inside(relative)?).canonicalize()?;
@@ -721,6 +739,8 @@ mod tests {
             cwd: cwd.to_owned(),
             started,
             tools,
+            linked: Vec::new(),
+            worktrees: Vec::new(),
         }
     }
 

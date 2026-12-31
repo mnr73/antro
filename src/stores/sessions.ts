@@ -28,6 +28,7 @@ export const useSessionsStore = defineStore("sessions", () => {
     async function create(input: NewSession) {
         const session = await ipc.createSession(input);
         await load();
+        if (session.warning) failures.value[session.id] = session.warning;
         return session;
     }
 

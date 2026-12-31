@@ -16,6 +16,7 @@ import ChangesTab from "@/components/ChangesTab.vue";
 import ChatMinimap from "@/components/ChatMinimap.vue";
 import CopyButton from "@/components/CopyButton.vue";
 import FilesPanel from "@/components/FilesPanel.vue";
+import FoldersPanel from "@/components/FoldersPanel.vue";
 import HistoryTab from "@/components/HistoryTab.vue";
 import ModelPicker from "@/components/ModelPicker.vue";
 import SkillPicker from "@/components/SkillPicker.vue";
@@ -40,7 +41,7 @@ import { useSessionsStore } from "@/stores/sessions";
 import { useSkillsStore } from "@/stores/skills";
 import { useUiStore } from "@/stores/ui";
 import { useWorkspaceStore } from "@/stores/workspace";
-import type { Approval, SkillActivity } from "@/types/models";
+import type { Approval, SessionFolder, SkillActivity } from "@/types/models";
 
 const ui = useUiStore();
 const sessions = useSessionsStore();
@@ -70,8 +71,8 @@ const workspace = useWorkspaceStore();
 const TABS = { chat: "Chat", changes: "Changes", history: "Graph" } as const;
 const tab = ref<keyof typeof TABS>("chat");
 /** The one side panel that is open. */
-const panel = ref<"files" | "skills" | null>(null);
-const togglePanel = (name: "files" | "skills") =>
+const panel = ref<"files" | "skills" | "folders" | null>(null);
+const togglePanel = (name: "files" | "skills" | "folders") =>
     (panel.value = panel.value === name ? null : name);
 const changeCount = computed(() =>
     (workspace.entry(ui.activeSessionId ?? "").repos ?? []).reduce(
@@ -170,6 +171,28 @@ function toggleSkill(path: string) {
 function wasRead(index: number, path: string) {
     const later = new Set(entries.value.slice(index).map((e) => e.id));
     return activity.value.some((a) => a.path === path && later.has(a.callId));
+}
+
+const folders = ref<SessionFolder[]>([]);
+const ownTree = computed(() => folders.value.find((f) => f.role === "project" && f.worktreePath));
+async function loadFolders() {
+    const id = ui.activeSessionId;
+    if (!id) return;
+    // An older core has no such call.
+    const found = await ipc.sessionFolders(id).catch(() => []);
+    if (id === ui.activeSessionId) folders.value = found;
+}
+watch(
+    () => ui.activeSessionId,
+    () => {
+        folders.value = [];
+        void loadFolders();
+    },
+    { immediate: true },
+);
+function foldersChanged() {
+    void loadFolders();
+    void workspace.load(ui.activeSessionId!);
 }
 
 const account = useAccountStore();
@@ -417,6 +440,13 @@ const remove = () =>
                         {{ logins.label(session.agent, session.accountId) }}
                     </span>
                     <span>· {{ session.projectName }}</span>
+                    <span
+                        v-if="ownTree"
+                        class="border-ring text-claude rounded-full border px-2 font-mono"
+                        :title="ownTree.worktreePath ?? ''"
+                    >
+                        worktree · {{ ownTree.branch }}
+                    </span>
                 </div>
             </div>
             <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
@@ -458,6 +488,17 @@ const remove = () =>
                 </span>
             </Button>
             <div class="ml-auto flex gap-1">
+                <Button
+                    :variant="panel === 'folders' ? 'outline' : 'ghost'"
+                    size="sm"
+                    :aria-pressed="panel === 'folders'"
+                    @click="togglePanel('folders')"
+                >
+                    Folders
+                    <span v-if="folders.length > 1" class="text-faint ml-1">{{
+                        folders.length
+                    }}</span>
+                </Button>
                 <Button
                     :variant="panel === 'files' ? 'outline' : 'ghost'"
                     size="sm"
@@ -701,9 +742,18 @@ const remove = () =>
                     </form>
                 </div>
             </div>
-            <FilesPanel
-                v-if="panel === 'files'"
+            <FoldersPanel
+                v-if="panel === 'folders'"
                 :key="session.id"
+                :session-id="session.id"
+                :folders="folders"
+                :can-attach="agents.byId(session.agent)?.capabilities.multiDir === true"
+                :busy="busy"
+                @changed="foldersChanged"
+            />
+            <FilesPanel
+                v-else-if="panel === 'files'"
+                :key="`${session.id}:${folders.length}`"
                 :session-id="session.id"
                 @insert="insert"
             />

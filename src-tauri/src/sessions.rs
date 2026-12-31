@@ -7,6 +7,8 @@ use crate::{
     db::now_ms,
     error::{Error, Result},
     events::SessionState,
+    session_repos::Linked,
+    worktrees::Setup,
 };
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -29,7 +31,7 @@ pub struct Session {
     pub last_activity_at: i64,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewSession {
     pub project_id: String,
@@ -40,6 +42,20 @@ pub struct NewSession {
     pub effort: Option<String>,
     #[serde(default)]
     pub account_id: Option<String>,
+    /// Present to give the session its own worktree of the project's repository.
+    #[serde(default)]
+    pub worktree: Option<Setup>,
+    /// Other folders the agent may work in.
+    #[serde(default)]
+    pub linked: Vec<Linked>,
+}
+
+/// A session just made, and anything about its setup the user should know.
+#[derive(Debug, Serialize)]
+pub struct Created {
+    #[serde(flatten)]
+    pub session: Session,
+    pub warning: Option<String>,
 }
 
 const SELECT: &str = "SELECT s.id, s.project_id, p.name AS project_name, s.title, s.agent,
