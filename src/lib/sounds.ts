@@ -20,8 +20,13 @@ const MUTED = "antro.sound.muted";
 export const isMuted = () => localStorage.getItem(MUTED) === "1";
 export const setMuted = (muted: boolean) => localStorage.setItem(MUTED, muted ? "1" : "0");
 
-/** Silence before a sound, so a sleeping (Bluetooth) device does not swallow its start. */
-const LEAD = 0.25;
+/**
+ * A barely audible noise and then a pause before every sound: a sleeping device may swallow
+ * what comes first, and may not wake for plain silence.
+ */
+const WAKE = 0.3;
+const WAKE_LEVEL = 0.001;
+const PAUSE = 1;
 /** Kept open after a sound, for what the device has buffered. */
 const TAIL = 0.5;
 
@@ -47,6 +52,18 @@ export async function moveStoredSounds() {
     }
 }
 
+/** Plays the wake-up noise and returns when the sound itself may start. */
+function wake(out: AudioContext): number {
+    const noise = out.createBuffer(1, Math.ceil(out.sampleRate * WAKE), out.sampleRate);
+    const samples = noise.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * WAKE_LEVEL;
+    const source = out.createBufferSource();
+    source.buffer = noise;
+    source.connect(out.destination);
+    source.start();
+    return out.currentTime + WAKE + PAUSE;
+}
+
 /** Schedules the sound and returns when it ends, on the context's clock. */
 async function schedule(kind: SoundKind, out: AudioContext): Promise<number> {
     // A file in the settings folder replaces the built-in sound. Without one, or if it cannot
@@ -59,15 +76,16 @@ async function schedule(kind: SoundKind, out: AudioContext): Promise<number> {
         const source = out.createBufferSource();
         source.buffer = custom;
         source.connect(out.destination);
-        const start = out.currentTime + LEAD;
+        const start = wake(out);
         source.start(start);
         return start + source.buffer.duration;
     }
+    const first = wake(out);
     let end = 0;
     SOUNDS[kind].notes.forEach((frequency, i) => {
         const oscillator = out.createOscillator();
         const gain = out.createGain();
-        const start = out.currentTime + LEAD + i * 0.14;
+        const start = first + i * 0.14;
         end = start + 0.13;
         oscillator.frequency.value = frequency;
         gain.gain.setValueAtTime(0.18, start);
