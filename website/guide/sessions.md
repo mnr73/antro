@@ -2,7 +2,8 @@
 
 ## Writing
 
-Under the message box you choose the **model**, **effort** and **skills** for the session.
+Under the message box you choose the **model** and **effort**; **Skills** at the top right opens a panel that picks the skills, and can send your skill
+folders with the next message.
 Changing model or effort applies from the next turn; the conversation is kept.
 
 Drag a file from the file panel or your file manager into the box to add its path.

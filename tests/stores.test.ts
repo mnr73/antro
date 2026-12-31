@@ -300,8 +300,17 @@ describe("skill requests", () => {
         expect(splitSkills(sent)).toEqual({
             text: "do it",
             paths: ["/s/a/SKILL.md", "/s/b/SKILL.md"],
+            directories: [],
         });
         expect(withSkills("do it", [])).toBe("do it");
-        expect(splitSkills("do it")).toEqual({ text: "do it", paths: [] });
+        expect(splitSkills("do it")).toEqual({ text: "do it", paths: [], directories: [] });
+
+        const listed = withSkills("do it", ["/s/a/SKILL.md"], ["~/skills"]);
+        expect(listed).toContain("- ~/skills");
+        expect(splitSkills(listed)).toEqual({
+            text: "do it",
+            paths: ["/s/a/SKILL.md"],
+            directories: ["~/skills"],
+        });
     });
 });

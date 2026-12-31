@@ -20,7 +20,7 @@ import FilesPanel from "@/components/FilesPanel.vue";
 import FoldersPanel from "@/components/FoldersPanel.vue";
 import HistoryTab from "@/components/HistoryTab.vue";
 import ModelPicker from "@/components/ModelPicker.vue";
-import SkillPicker from "@/components/SkillPicker.vue";
+import SkillsPanel from "@/components/SkillsPanel.vue";
 import StatusPill from "@/components/StatusPill.vue";
 import TitleInput from "@/components/TitleInput.vue";
 import ToolCard from "@/components/ToolCard.vue";
@@ -72,8 +72,8 @@ const workspace = useWorkspaceStore();
 const TABS = { chat: "Chat", details: "Details", changes: "Changes", history: "Graph" } as const;
 const tab = ref<keyof typeof TABS>("chat");
 /** The one side panel that is open. */
-const panel = ref<"files" | "skills" | "folders" | null>(null);
-const togglePanel = (name: "files" | "skills" | "folders") =>
+const panel = ref<"files" | "skills" | "used" | "folders" | null>(null);
+const togglePanel = (name: NonNullable<typeof panel.value>) =>
     (panel.value = panel.value === name ? null : name);
 const changeCount = computed(() =>
     (workspace.entry(ui.activeSessionId ?? "").repos ?? []).reduce(
@@ -167,6 +167,11 @@ function toggleSkill(path: string) {
         ? now.filter((p) => p !== path)
         : [...now, path];
 }
+
+/** A one-off: it goes with the next message only. */
+const sendFolders = computed(
+    () => !!skills.sendFolders[ui.activeSessionId ?? ""] && skills.folders.length > 0,
+);
 
 /** Whether a skill asked for at entry `index` was read afterwards. */
 function wasRead(index: number, path: string) {
@@ -360,16 +365,19 @@ async function submit(deliver: (id: string, text: string) => Promise<unknown>) {
     const text = draft.value;
     if (!id || !text.trim()) return;
     const asked = selectedSkills.value;
+    const listed = sendFolders.value;
     chat.drafts[id] = "";
     skills.chosen[id] = [];
+    skills.sendFolders[id] = false;
     pinned = true;
     from.value = null;
     await attempt(async () => {
         try {
-            await deliver(id, withSkills(text, asked));
+            await deliver(id, withSkills(text, asked, listed ? skills.folders : []));
         } catch (err) {
             chat.drafts[id] = text;
             skills.chosen[id] = asked;
+            skills.sendFolders[id] = listed;
             throw err;
         }
         await loadQueue();
@@ -548,11 +556,22 @@ const remove = () =>
                     Files
                 </Button>
                 <Button
-                    v-if="used.length"
                     :variant="panel === 'skills' ? 'outline' : 'ghost'"
                     size="sm"
                     :aria-pressed="panel === 'skills'"
                     @click="togglePanel('skills')"
+                >
+                    Skills
+                    <span v-if="selectedSkills.length" class="text-claude ml-1">{{
+                        selectedSkills.length
+                    }}</span>
+                </Button>
+                <Button
+                    v-if="used.length"
+                    :variant="panel === 'used' ? 'outline' : 'ghost'"
+                    size="sm"
+                    :aria-pressed="panel === 'used'"
+                    @click="togglePanel('used')"
                 >
                     Used skills
                     <span class="text-claude ml-1">{{ used.length }}</span>
@@ -619,10 +638,24 @@ const remove = () =>
                                     >
                                         {{ splitSkills(entry.content).text }}
                                         <span
-                                            v-if="splitSkills(entry.content).paths.length"
+                                            v-if="
+                                                splitSkills(entry.content).paths.length ||
+                                                splitSkills(entry.content).directories.length
+                                            "
                                             class="mt-1.5 flex flex-wrap gap-1.5"
                                             dir="ltr"
                                         >
+                                            <span
+                                                v-if="splitSkills(entry.content).directories.length"
+                                                class="border-line text-mut rounded-full border px-2 text-[11px]"
+                                                :title="
+                                                    splitSkills(entry.content).directories.join(
+                                                        '\n',
+                                                    )
+                                                "
+                                            >
+                                                Skills directory
+                                            </span>
                                             <span
                                                 v-for="path in splitSkills(entry.content).paths"
                                                 :key="path"
@@ -742,7 +775,19 @@ const remove = () =>
                         <div
                             class="bg-panel-2 border-line rounded-card focus-within:border-ring mx-auto max-w-[732px] border p-2 flex flex-col gap-1"
                         >
-                            <div v-if="selectedSkills.length" class="flex flex-wrap gap-1.5 px-1">
+                            <div
+                                v-if="selectedSkills.length || sendFolders"
+                                class="flex flex-wrap gap-1.5 px-1"
+                            >
+                                <button
+                                    v-if="sendFolders"
+                                    type="button"
+                                    class="border-ring text-claude rounded-full border px-2 text-[11px]"
+                                    title="Remove"
+                                    @click="skills.sendFolders[session.id] = false"
+                                >
+                                    Skills directory ×
+                                </button>
                                 <button
                                     v-for="path in selectedSkills"
                                     :key="path"
@@ -769,12 +814,6 @@ const remove = () =>
                                 @keydown="onKeydown"
                             />
                             <div class="flex flex-wrap items-center justify-end gap-2">
-                                <SkillPicker
-                                    class="mr-auto"
-                                    :project-id="session.projectId"
-                                    :selected="selectedSkills"
-                                    @toggle="toggleSkill"
-                                />
                                 <select
                                     v-if="approvals.length"
                                     aria-label="Approval mode"
@@ -842,7 +881,16 @@ const remove = () =>
                 :session-id="session.id"
                 @insert="insert"
             />
-            <UsedSkillsPanel v-else-if="panel === 'skills'" :skills="used" />
+            <SkillsPanel
+                v-else-if="panel === 'skills'"
+                :key="session.id"
+                :project-id="session.projectId"
+                :selected="selectedSkills"
+                :send-folders="sendFolders"
+                @toggle="toggleSkill"
+                @toggle-folders="skills.sendFolders[session.id] = !sendFolders"
+            />
+            <UsedSkillsPanel v-else-if="panel === 'used'" :skills="used" />
         </div>
     </div>
 </template>

@@ -21,6 +21,8 @@ export const useSkillsStore = defineStore("skills", () => {
     const defaults = reactive<Record<string, string[]>>({});
     /** Chosen for the next message of a session; unset until the reader touches it. */
     const chosen = reactive<Record<string, string[]>>({});
+    /** Sessions whose next message lists the skill folders. */
+    const sendFolders = reactive<Record<string, boolean>>({});
     const activity = reactive<Record<string, SkillActivity[]>>({});
 
     async function load() {
@@ -67,6 +69,7 @@ export const useSkillsStore = defineStore("skills", () => {
         error,
         defaults,
         chosen,
+        sendFolders,
         activity,
         load,
         setFolders,

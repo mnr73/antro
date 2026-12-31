@@ -9,7 +9,7 @@ Antro ships two skills, so an agent can work with Antro itself:
 
 ## Use them
 
-In **Settings → Skills** press **Add them**. Then pick the skill under the message box and ask,
+In **Settings → Skills** press **Add them**. Then pick the skill under **Skills** at the top right of a session and ask,
 for example: *"make the finished sound softer"*.
 
 The app writes them to `~/.config/tech.mnr.antro/skills/`. The source is in
