@@ -5,10 +5,12 @@ import Dashboard from "~icons/lucide/layout-grid";
 import Sessions from "~icons/lucide/message-square";
 import Machines from "~icons/lucide/server";
 import Settings from "~icons/lucide/sliders-vertical";
-import Logo from "~icons/lucide/sparkle";
 import Providers from "~icons/lucide/zap";
 
 import { type View, useUiStore } from "@/stores/ui";
+
+// The same artwork the app icon is built from.
+import logo from "../../src-tauri/icons/source.svg";
 
 const ui = useUiStore();
 
@@ -27,9 +29,7 @@ const items: { view: View; label: string; icon: Component }[] = [
 
 <template>
     <nav class="border-line flex w-[62px] shrink-0 flex-col items-center gap-1.5 border-r py-4">
-        <div class="bg-ink text-bg mb-4 grid size-[34px] place-items-center rounded-[10px]">
-            <Logo class="size-[18px]" />
-        </div>
+        <img :src="logo" alt="Antro" class="mb-4 size-[34px] rounded-[10px]" />
         <button
             v-for="item in items"
             :key="item.view"
