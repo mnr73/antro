@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from "pinia";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { usageBadges } from "@/lib/badges";
 import { textDirection } from "@/lib/direction";
 import { folderName, relativeTime, revealControls, timeUntil } from "@/lib/format";
 import { renderMarkdown } from "@/lib/markdown";
@@ -142,6 +143,27 @@ describe("permissions", () => {
 
     it("shows direction overrides instead of applying them", () => {
         expect(revealControls("rm \u202etxt.exe")).toBe("rm \\u202etxt.exe");
+    });
+});
+
+describe("usage badges", () => {
+    it("shows offers and limits that are close, and tolerates an older core", () => {
+        const meter = (percent: number, severity: string) => ({
+            label: "Week",
+            percent,
+            severity,
+            resetsAt: null,
+        });
+        const report = {
+            facts: [],
+            meters: [meter(10, "normal"), meter(98, "critical")],
+            breakdown: [],
+            models: [],
+            commands: [],
+            unrecognised: [],
+        };
+        expect(usageBadges(report).map((b) => b.text)).toEqual(["Week: 98%"]);
+        expect(usageBadges({ ...report, bonuses: ["promo credits"] })[0].tone).toBe("bonus");
     });
 });
 

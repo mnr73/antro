@@ -147,7 +147,7 @@ can't fork; hide "approve for session" if not supported).
 ### Account report
 
 `AgentAdapter::account()` is optional and returns one generic shape (facts, limit meters,
-breakdown, models, slash commands, unrecognised data) that the Providers screen renders without
+breakdown, models, slash commands, offers, unrecognised data) that the Providers screen and the chat header badges render without
 knowing the agent. A new provider fills in what its CLI offers. Claude Code answers this over the
 control protocol (`initialize`, `get_usage`) without a model turn. The registry of adapters is the
 extension point; there is no separate factory, since adapters are built once and hold no state.

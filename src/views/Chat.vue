@@ -5,6 +5,7 @@ import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import ApprovalCard from "@/components/ApprovalCard.vue";
 import StatusPill from "@/components/StatusPill.vue";
 import ToolCard from "@/components/ToolCard.vue";
+import UsageBadges from "@/components/UsageBadges.vue";
 import Button from "@/components/ui/Button.vue";
 import { agentIdentity } from "@/lib/agents";
 import { textDirection } from "@/lib/direction";
@@ -183,7 +184,10 @@ const remove = () =>
                     <span>· {{ session.projectName }}</span>
                 </div>
             </div>
-            <StatusPill :state="session.state" class="ml-auto" />
+            <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+                <UsageBadges :agent="session.agent" :busy="busy" />
+                <StatusPill :state="session.state" />
+            </div>
             <Button v-if="busy" variant="outline" size="sm" @click="stop">Stop</Button>
             <Button v-if="confirmingDelete" variant="danger" size="sm" @click="remove">
                 Confirm delete

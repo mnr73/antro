@@ -236,6 +236,14 @@ fn parse(initialize: &Value, usage: Option<&Value>) -> AccountReport {
             .filter(|(k, v)| !v.is_null() && !KNOWN_LIMITS.contains(&k.as_str()))
             .map(|(k, v)| fact(k, v.to_string()))
             .collect();
+        // The meaning of these fields is undocumented, so only their names are reported.
+        report.bonuses = report
+            .unrecognised
+            .iter()
+            .map(|f| f.label.as_str())
+            .filter(|key| key.contains("promo") || key.contains("offer"))
+            .map(|key| key.replace('_', " "))
+            .collect();
     }
     report
 }
@@ -272,6 +280,7 @@ mod tests {
         let report = parse(&json!({}), Some(&usage));
         assert_eq!(report.meters[0].severity, "warning");
         assert_eq!(report.unrecognised[0].label, "promo_credits");
+        assert_eq!(report.bonuses, ["promo credits"]);
         assert_eq!(parse(&json!({}), None), AccountReport::default());
     }
 

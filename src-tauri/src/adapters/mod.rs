@@ -59,6 +59,8 @@ pub struct AccountReport {
     pub breakdown: Vec<Meter>,
     pub models: Vec<NamedItem>,
     pub commands: Vec<SlashCommand>,
+    /// Extra allowance on offer, only as far as the CLI itself says so.
+    pub bonuses: Vec<String>,
     /// Data the CLI sent that the adapter does not understand yet.
     pub unrecognised: Vec<Fact>,
 }

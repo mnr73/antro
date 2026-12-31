@@ -102,6 +102,11 @@ onMounted(() => refresh(false));
             </dl>
         </section>
 
+        <section v-if="report?.bonuses?.length">
+            <h3 class="text-ink mb-1 font-semibold">Offers</h3>
+            <p v-for="name in report.bonuses" :key="name" class="text-ok">{{ name }}</p>
+        </section>
+
         <section v-if="report?.unrecognised.length">
             <h3 class="text-ink mb-1 font-semibold">Also reported by the CLI</h3>
             <p class="text-mut mb-2">

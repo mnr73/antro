@@ -128,6 +128,8 @@ export interface AccountReport {
     models: { id: string; name: string; description: string }[];
     commands: SlashCommand[];
     unrecognised: Fact[];
+    /** Missing while an older core is still running. */
+    bonuses?: string[];
 }
 
 export interface Totals {
