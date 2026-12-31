@@ -350,10 +350,15 @@ async function attempt(action: () => Promise<unknown>) {
     }
 }
 
-async function send() {
+const canSteer = computed(
+    () => busy.value && agents.byId(session.value?.agent ?? "")?.capabilities.steering === true,
+);
+
+/** Clears the composer, and gives the text back if it did not get through. */
+async function submit(deliver: (id: string, text: string) => Promise<unknown>) {
     const id = ui.activeSessionId;
     const text = draft.value;
-    if (!id || !text.trim() || busy.value) return;
+    if (!id || !text.trim()) return;
     const asked = selectedSkills.value;
     chat.drafts[id] = "";
     skills.chosen[id] = [];
@@ -361,13 +366,46 @@ async function send() {
     from.value = null;
     await attempt(async () => {
         try {
-            await sessions.send(id, withSkills(text, asked));
+            await deliver(id, withSkills(text, asked));
         } catch (err) {
             chat.drafts[id] = text;
             skills.chosen[id] = asked;
             throw err;
         }
+        await loadQueue();
     });
+}
+/** While a turn runs the message waits for it to end. */
+const send = () => submit(busy.value ? ipc.queueMessage : sessions.send);
+const tellNow = () => submit(ipc.steerMessage);
+
+const queued = ref<{ id: string; content: string }[]>([]);
+async function loadQueue() {
+    const id = ui.activeSessionId;
+    if (!id) return;
+    // An older core has no queue.
+    const found = await ipc.queuedMessages(id).catch(() => []);
+    if (id === ui.activeSessionId) queued.value = found;
+}
+// The core takes one off as it sends it, which shows up as a new entry and a new state.
+watch(
+    [() => ui.activeSessionId, () => entries.value.length, () => session.value?.state],
+    ([id], before) => {
+        if (id !== before?.[0]) queued.value = [];
+        void loadQueue();
+    },
+    { immediate: true },
+);
+
+const unqueue = (id: string) =>
+    attempt(async () => {
+        await ipc.unqueueMessage(ui.activeSessionId!, id);
+        await loadQueue();
+    });
+/** Back into the composer, after whatever is already there. */
+async function edit(message: { id: string; content: string }) {
+    await unqueue(message.id);
+    draft.value = [draft.value, message.content].filter((t) => t.trim()).join("\n");
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -389,7 +427,8 @@ function onKeydown(e: KeyboardEvent) {
     }
     if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
     e.preventDefault();
-    void send();
+    if ((e.ctrlKey || e.metaKey) && canSteer.value) void tellNow();
+    else void send();
 }
 
 /** A link must never navigate the app window itself. */
@@ -676,6 +715,30 @@ const remove = () =>
                                 </button>
                             </li>
                         </ul>
+                        <ul
+                            v-if="queued.length"
+                            class="mx-auto mb-2 flex max-w-[732px] flex-col gap-1"
+                            aria-label="Queued messages"
+                        >
+                            <li
+                                v-for="message in queued"
+                                :key="message.id"
+                                class="border-line flex items-center gap-2 rounded-lg border border-dashed px-3 py-1 text-[12px]"
+                            >
+                                <span class="text-faint shrink-0">
+                                    {{ busy ? "Queued" : "Held until your next turn ends" }}
+                                </span>
+                                <span class="text-body min-w-0 flex-1 truncate" dir="auto">
+                                    {{ splitSkills(message.content).text }}
+                                </span>
+                                <button type="button" class="text-mut" @click="edit(message)">
+                                    Edit
+                                </button>
+                                <button type="button" class="text-mut" @click="unqueue(message.id)">
+                                    Remove
+                                </button>
+                            </li>
+                        </ul>
                         <div
                             class="bg-panel-2 border-line rounded-card focus-within:border-ring mx-auto max-w-[732px] border p-2 flex flex-col gap-1"
                         >
@@ -715,14 +778,13 @@ const remove = () =>
                                 <select
                                     v-if="approvals.length"
                                     aria-label="Approval mode"
-                                    class="bg-panel-2 rounded-lg border py-1 pl-2.5 text-[12px] disabled:opacity-60"
+                                    class="bg-panel-2 rounded-lg border py-1 pl-2.5 text-[12px]"
                                     :class="
                                         session.approval === 'all'
                                             ? 'border-warn text-warn'
                                             : 'border-line text-ink'
                                     "
                                     :value="session.approval ?? 'ask'"
-                                    :disabled="busy"
                                     @change="
                                         pending.approval = (
                                             $event.target as HTMLSelectElement
@@ -737,14 +799,28 @@ const remove = () =>
                                     compact
                                     :agent="session.agent"
                                     :login="session.accountId ?? null"
-                                    :disabled="busy"
                                     :model="session.model ?? ''"
                                     :effort="session.effort ?? ''"
                                     @update:model="(value) => (pending.model = value)"
                                     @update:effort="(value) => (pending.effort = value)"
                                 />
-                                <Button type="submit" size="sm" :disabled="busy || !draft.trim()">
-                                    {{ resumable ? "Resume" : "Send" }}
+                                <Button
+                                    v-if="canSteer"
+                                    variant="outline"
+                                    size="sm"
+                                    :disabled="!draft.trim()"
+                                    title="The agent reads it after the tool it is running (Ctrl+Enter)"
+                                    @click="tellNow"
+                                >
+                                    Tell now
+                                </Button>
+                                <Button
+                                    type="submit"
+                                    size="sm"
+                                    :disabled="!draft.trim()"
+                                    :title="busy ? 'Send when the agent finishes' : undefined"
+                                >
+                                    {{ busy ? "Queue" : resumable ? "Resume" : "Send" }}
                                 </Button>
                             </div>
                         </div>

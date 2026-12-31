@@ -79,6 +79,7 @@ export interface AgentInfo {
         modelSelection: boolean;
         permissions: boolean;
         multiDir: boolean;
+        steering: boolean;
         approvals?: Approval[];
         accounts?: boolean;
         account: boolean;

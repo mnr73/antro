@@ -159,10 +159,18 @@ Token totals in `usage_records` are Antro's own count from `usage` events.
 The window and the core are separate processes (ADR 0006). The window has one command,
 `core_call(method, params)`, and relays the core's events.
 
+### While a turn runs
+
+A message can wait in `queued_messages` until the turn succeeds (the core sends it, window open
+or not), or, where the adapter has `steering`, be written into the running turn. Claude Code
+takes it up after the current tool; if the answer is already being written it gets a turn of its
+own, and `--replay-user-messages` tells the two apart. The approval mode changes at once
+(`set_permission_mode`); requests already on screen still need an answer.
+
 ### Model and effort
 
-Both are stored per session. Changing them ends the idle agent process; the next turn resumes the
-same conversation with `--model` / `--effort`. The choices come from the account report.
+Both are stored per session. They apply from the next turn, which restarts the agent process and resumes
+the same conversation with `--model` / `--effort`. The choices come from the account report.
 
 ### Sounds
 

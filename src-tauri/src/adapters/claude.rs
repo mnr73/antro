@@ -15,7 +15,7 @@ use super::{
     claude_account, claude_history, AccountReport, AgentAdapter, Approval, Capabilities, Details,
     Detection, History, LaunchConfig, Output, TerminalSession, Translator,
 };
-use crate::events::{AntroEvent, Decision, Role, ToolStatus};
+use crate::events::{AntroEvent, Decision, LogLevel, Role, ToolStatus};
 
 /// The version the fixtures were recorded with.
 pub const MIN_VERSION: [u32; 3] = [2, 1, 358];
@@ -132,6 +132,7 @@ impl AgentAdapter for ClaudeCodeAdapter {
             model_selection: true,
             permissions: true,
             multi_dir: true,
+            steering: true,
             accounts: true,
             approvals: &Approval::ALL, // Phase 6
             account: true,
@@ -196,6 +197,8 @@ impl AgentAdapter for ClaudeCodeAdapter {
             "stream-json",
             "--verbose",
             "--include-partial-messages",
+            // Says when a message sent mid-turn has been taken up.
+            "--replay-user-messages",
             // Prompts come to us as `control_request` lines, the Agent SDK's transport.
             "--permission-prompts",
             "host",
@@ -205,13 +208,8 @@ impl AgentAdapter for ClaudeCodeAdapter {
             "--disallowedTools",
             "AskUserQuestion",
         ]);
-        // Always given, to override any laxer default in user settings. `All` stays `default`:
-        // the requests must still reach Antro, which answers and records them.
-        let mode = match config.approval {
-            Approval::Ask | Approval::All => "default",
-            Approval::Edits => "acceptEdits",
-            Approval::Auto => "auto",
-        };
+        // Always given, to override any laxer default in user settings.
+        let mode = permission_mode(config.approval);
         command.args(["--permission-mode", mode]);
         for dir in &config.add_dirs {
             command.arg(format!("--add-dir={}", dir.display()));
@@ -248,6 +246,9 @@ struct ClaudeTranslator {
     produced_output: bool,
     /// Open permission requests by request id.
     pending: HashMap<String, Pending>,
+    /// Messages sent mid-turn that the CLI has not taken up yet.
+    steered: Vec<String>,
+    mode_changes: u32,
 }
 
 struct Pending {
@@ -291,6 +292,16 @@ fn session_option(suggestions: &Value) -> Option<(String, Vec<Value>)> {
                 json!({ "type": "setMode", "mode": "acceptEdits", "destination": "session" });
             ("all file edits".to_owned(), vec![update])
         })
+}
+
+/// The CLI's name for a mode. `All` stays `default`: the requests must still reach Antro, which
+/// answers and records them.
+fn permission_mode(approval: Approval) -> &'static str {
+    match approval {
+        Approval::Ask | Approval::All => "default",
+        Approval::Edits => "acceptEdits",
+        Approval::Auto => "auto",
+    }
 }
 
 fn control_response(request_id: &str, body: Value) -> String {
@@ -456,7 +467,13 @@ impl ClaudeTranslator {
             None
         };
         self.produced_output = false;
-        out.push(Output::TurnEnd { error });
+        if error.is_some() {
+            self.steered.clear();
+        }
+        // A message that arrived too late for this answer gets one of its own next.
+        if self.steered.is_empty() {
+            out.push(Output::TurnEnd { error });
+        }
     }
 }
 
@@ -467,6 +484,21 @@ impl Translator for ClaudeTranslator {
             "message": { "role": "user", "content": [{ "type": "text", "text": text }] },
         });
         format!("{message}\n")
+    }
+
+    fn steer(&mut self, text: &str) -> Option<String> {
+        self.steered.push(text.to_owned());
+        Some(self.input(text))
+    }
+
+    fn set_approval(&mut self, approval: Approval) -> Option<String> {
+        self.mode_changes += 1;
+        let request = json!({
+            "type": "control_request",
+            "request_id": format!("antro-mode-{}", self.mode_changes),
+            "request": { "subtype": "set_permission_mode", "mode": permission_mode(approval) },
+        });
+        Some(format!("{request}\n"))
     }
 
     fn line(&mut self, line: &str) -> Vec<Output> {
@@ -480,7 +512,29 @@ impl Translator for ClaudeTranslator {
                 out.push(Output::NativeSession(id.into()));
             }
         }
+        if event["type"] == "user" && event["isReplay"] == true {
+            let text = text_of(&event["message"]["content"]);
+            if let Some(i) = self.steered.iter().position(|s| *s == text) {
+                self.steered.remove(i);
+            }
+            return out;
+        }
         match event["type"].as_str() {
+            Some("control_response") => {
+                let response = &event["response"];
+                let ours = response["request_id"]
+                    .as_str()
+                    .is_some_and(|id| id.starts_with("antro-mode-"));
+                if ours && response["subtype"] == "error" {
+                    out.push(Output::Event(AntroEvent::Log {
+                        session_id: Some(self.session_id.clone()),
+                        level: LogLevel::Error,
+                        source: "claude".into(),
+                        message: format!("the approval mode did not change: {}", response["error"]),
+                    }));
+                }
+                return out;
+            }
             Some("control_request") => {
                 self.control_request(&event, &mut out);
                 return out;
@@ -740,5 +794,16 @@ mod tests {
     fn version_gate() {
         assert_eq!(parse_version("2.1.358 (Claude Code)"), Some([2, 1, 358]));
         assert!([2, 2, 0] >= MIN_VERSION && [2, 1, 9] < MIN_VERSION);
+    }
+
+    #[test]
+    fn a_turn_stays_open_until_a_steered_message_is_taken_up() {
+        let mut t = ClaudeTranslator::default();
+        let ends = |out: Vec<Output>| out.iter().any(|o| matches!(o, Output::TurnEnd { .. }));
+        let done = r#"{"type":"result","subtype":"success","num_turns":0}"#;
+        assert!(t.steer("also this").unwrap().contains("also this"));
+        assert!(!ends(t.line(done)), "the message has not been read yet");
+        t.line(r#"{"type":"user","isReplay":true,"message":{"content":[{"type":"text","text":"also this"}]}}"#);
+        assert!(ends(t.line(done)));
     }
 }

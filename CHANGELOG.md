@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- While an agent works: queue a message for later, tell Claude Code something right away, and
+  change the approval mode
 - Skills that teach an agent to change Antro's appearance and sounds and to run a server
 - Sounds and appearance are plain files in `~/.config/tech.mnr.antro/`
 

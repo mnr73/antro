@@ -72,6 +72,8 @@ pub struct Capabilities {
     /// Antro can answer the agent's permission prompts.
     pub permissions: bool,
     pub multi_dir: bool,
+    /// Takes a message in the middle of a turn.
+    pub steering: bool,
     /// Can be signed in more than once, one config folder per account.
     pub accounts: bool,
     pub approvals: &'static [Approval],
@@ -205,6 +207,14 @@ pub trait Translator: Send {
     /// it then goes out as a [`Output::Reply`].
     fn input(&mut self, text: &str) -> String;
     fn line(&mut self, line: &str) -> Vec<Output>;
+    /// Encodes a message for the turn that is running. `None` if the agent cannot take one.
+    fn steer(&mut self, _text: &str) -> Option<String> {
+        None
+    }
+    /// What tells the running agent to ask from now on as `approval` says, if anything must.
+    fn set_approval(&mut self, _approval: Approval) -> Option<String> {
+        None
+    }
     /// Encodes the user's answer. `None` if that request is no longer open.
     fn answer(&mut self, request_id: &str, decision: Decision) -> Option<String>;
 }

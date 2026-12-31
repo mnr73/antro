@@ -27,7 +27,7 @@ use crate::{
     error::{Error, Result},
     events::{AntroEvent, Decision, EventBus, LogLevel, Role, SessionState, ToolStatus},
     permissions::{self, NewRequest},
-    projects,
+    projects, queue,
     session_repos::{self, Linked},
     sessions::{self, Created, NewSession, Session},
     supervisor,
@@ -50,11 +50,19 @@ struct Live {
     input: mpsc::UnboundedSender<Command>,
     stop: oneshot::Sender<()>,
     task: JoinHandle<()>,
+    /// Model and effort the process was started with.
+    settings: (Option<String>, Option<String>),
 }
 
 enum Command {
     /// A user turn.
     Input(String),
+    /// A message for the turn that is running.
+    Steer {
+        text: String,
+        done: oneshot::Sender<Result<()>>,
+    },
+    Approval(Approval),
     Answer {
         request_id: String,
         decision: Decision,
@@ -82,13 +90,19 @@ pub struct SessionManager {
     generation: AtomicU64,
     /// Serialises send, stop and delete so they cannot interleave.
     ops: tokio::sync::Mutex<()>,
+    /// Sessions whose turn ended with messages still queued.
+    ready: mpsc::UnboundedSender<String>,
+    ready_rx: Mutex<Option<mpsc::UnboundedReceiver<String>>>,
     /// Where session worktrees are made.
     worktrees: PathBuf,
 }
 
 impl SessionManager {
     pub fn new(db: SqlitePool, bus: EventBus, adapters: Vec<Arc<dyn AgentAdapter>>) -> Self {
+        let (ready, ready_rx) = mpsc::unbounded_channel();
         Self {
+            ready,
+            ready_rx: Mutex::new(Some(ready_rx)),
             seen: Mutex::default(),
             db,
             bus,
@@ -389,22 +403,78 @@ impl SessionManager {
         approval: Option<String>,
     ) -> Result<()> {
         let _guard = self.ops.lock().await;
-        if is_busy(&sessions::get(&self.db, session_id).await?.state) {
-            return Err(Error::Invalid(
-                "wait for the current turn to finish first".into(),
-            ));
-        }
         if let Some(wanted) = approval {
             let agent = sessions::get(&self.db, session_id).await?.agent;
             let offered = self.adapter(&agent)?.capabilities().approvals;
-            if !offered.iter().any(|a| a.name() == wanted) {
+            let Some(mode) = offered.iter().find(|a| a.name() == wanted) else {
                 return Err(Error::Invalid(format!("{agent} has no `{wanted}` mode")));
-            }
+            };
             sessions::set_approval(&self.db, session_id, &wanted).await?;
+            // A running agent is told at once, in the middle of a turn too.
+            if let Some(live) = locked(&self.live).get(session_id) {
+                let _ = live.input.send(Command::Approval(*mode));
+            }
         }
+        // Model and effort apply from the next turn, which restarts the process.
         sessions::configure(&self.db, session_id, model, effort).await?;
-        self.stop_process(session_id).await;
         Ok(())
+    }
+
+    /// Keeps a message until the running turn ends; sends it at once if none is running.
+    pub async fn queue_message(&self, session_id: &str, text: &str) -> Result<()> {
+        if text.trim().is_empty() {
+            return Err(Error::Invalid("message is empty".into()));
+        }
+        sessions::get(&self.db, session_id).await?;
+        queue::add(&self.db, session_id, text).await?;
+        self.send_queued(session_id).await
+    }
+
+    pub async fn queued(&self, session_id: &str) -> Result<Vec<queue::Queued>> {
+        queue::list(&self.db, session_id).await
+    }
+
+    pub async fn unqueue(&self, session_id: &str, id: &str) -> Result<()> {
+        queue::remove(&self.db, session_id, id).await
+    }
+
+    /// Sends the oldest queued message, unless the agent is busy.
+    pub async fn send_queued(&self, session_id: &str) -> Result<()> {
+        let _guard = self.ops.lock().await;
+        if is_busy(&sessions::get(&self.db, session_id).await?.state) {
+            return Ok(());
+        }
+        match queue::take(&self.db, session_id).await? {
+            Some(text) => self.send_locked(session_id, &text).await,
+            None => Ok(()),
+        }
+    }
+
+    /// The sessions to call [`Self::send_queued`] for. Taken once, by whoever runs the queue.
+    pub fn ready(&self) -> Option<mpsc::UnboundedReceiver<String>> {
+        self.ready_rx
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    /// Tells the agent something in the middle of its turn, without stopping it.
+    pub async fn steer(&self, session_id: &str, text: &str) -> Result<()> {
+        if text.trim().is_empty() {
+            return Err(Error::Invalid("message is empty".into()));
+        }
+        let ended = || Error::Invalid("the turn just ended; send it as a message".into());
+        let (done, taken) = oneshot::channel();
+        locked(&self.live)
+            .get(session_id)
+            .ok_or_else(ended)?
+            .input
+            .send(Command::Steer {
+                text: text.into(),
+                done,
+            })
+            .map_err(|_| ended())?;
+        taken.await.map_err(|_| ended())?
     }
 
     /// Sends one user turn, starting or resuming the agent process if needed.
@@ -413,15 +483,31 @@ impl SessionManager {
             return Err(Error::Invalid("message is empty".into()));
         }
         let _guard = self.ops.lock().await;
+        self.send_locked(session_id, text).await
+    }
+
+    async fn send_locked(&self, session_id: &str, text: &str) -> Result<()> {
         self.sync_locked(session_id).await?;
         let session = sessions::get(&self.db, session_id).await?;
         if is_busy(&session.state) {
             return Err(Error::Invalid("the agent is still working".into()));
         }
+        let settings = (session.model.clone(), session.effort.clone());
+        let outdated = locked(&self.live)
+            .get(session_id)
+            .is_some_and(|l| l.settings != settings);
+        if outdated {
+            self.stop_process(session_id).await;
+        }
         let adapter = self
             .adapter_for(&session.agent, session.account_id.as_deref())
             .await?;
-        let session_task = Task::new(self.db.clone(), self.bus.clone(), &session);
+        let session_task = Task::new(
+            self.db.clone(),
+            self.bus.clone(),
+            self.ready.clone(),
+            &session,
+        );
 
         let message_id = uuid::Uuid::new_v4().to_string();
         transcript::add_message(&self.db, session_id, &message_id, Role::User, text).await?;
@@ -483,6 +569,7 @@ impl SessionManager {
                 input,
                 stop,
                 task,
+                settings,
             },
         );
         Ok(())
@@ -564,6 +651,7 @@ impl SessionManager {
 struct Task {
     db: SqlitePool,
     bus: EventBus,
+    ready: mpsc::UnboundedSender<String>,
     session_id: String,
     agent: String,
     account_id: Option<String>,
@@ -582,10 +670,16 @@ enum End {
 }
 
 impl Task {
-    fn new(db: SqlitePool, bus: EventBus, session: &Session) -> Self {
+    fn new(
+        db: SqlitePool,
+        bus: EventBus,
+        ready: mpsc::UnboundedSender<String>,
+        session: &Session,
+    ) -> Self {
         Self {
             db,
             bus,
+            ready,
             session_id: session.id.clone(),
             agent: session.agent.clone(),
             account_id: session.account_id.clone(),
@@ -628,7 +722,13 @@ impl Task {
             }
             // Handled by the loop, which owns stdin.
             Output::Reply(_) => {}
-            Output::TurnEnd { error: None } => self.set_state(SessionState::Idle).await?,
+            Output::TurnEnd { error: None } => {
+                // Idle first: a message queued from here on is sent by whoever queued it.
+                self.set_state(SessionState::Idle).await?;
+                if !queue::list(&self.db, &self.session_id).await?.is_empty() {
+                    let _ = self.ready.send(self.session_id.clone());
+                }
+            }
             Output::TurnEnd { error: Some(error) } => {
                 self.log(LogLevel::Error, &error);
                 self.set_state(SessionState::Failed).await?;
@@ -794,6 +894,26 @@ impl Task {
             .unwrap_or_default())
     }
 
+    /// Records a mid-turn message, then returns the line that carries it.
+    async fn steer(&mut self, translator: &mut dyn Translator, text: String) -> Result<String> {
+        if !is_busy(&sessions::get(&self.db, &self.session_id).await?.state) {
+            return Err(Error::Invalid(
+                "the turn just ended; send it as a message".into(),
+            ));
+        }
+        let line = translator
+            .steer(&text)
+            .ok_or_else(|| Error::Invalid("this agent cannot be told mid-turn".into()))?;
+        self.apply(Output::Event(AntroEvent::MessageComplete {
+            session_id: self.session_id.clone(),
+            message_id: uuid::Uuid::new_v4().to_string(),
+            role: Role::User,
+            content: text,
+        }))
+        .await?;
+        Ok(line)
+    }
+
     /// Logs the decision, then returns the line that tells the agent.
     async fn answer(
         &mut self,
@@ -902,6 +1022,22 @@ impl Task {
                 _ = &mut stop => break End::Stopped,
                 Some(command) = input.recv() => match command {
                     Command::Input(text) => translator.input(&text),
+                    Command::Approval(approval) => {
+                        self.approval = approval;
+                        translator.set_approval(approval).unwrap_or_default()
+                    }
+                    Command::Steer { text, done } => {
+                        match self.steer(translator.as_mut(), text).await {
+                            Ok(line) => {
+                                let _ = done.send(Ok(()));
+                                line
+                            }
+                            Err(err) => {
+                                let _ = done.send(Err(err));
+                                continue;
+                            }
+                        }
+                    }
                     Command::Answer { request_id, decision, done } => {
                         match self.answer(translator.as_mut(), request_id, decision).await {
                             Ok(line) => {
@@ -1595,6 +1731,36 @@ done
         let mkdir = "Run exactly this shell command with the Bash tool: mkdir refused_dir";
         assert!(turn(mkdir, Decision::Reject).await >= 1);
         assert!(!dir.path().join("refused_dir").exists());
+        manager.stop_all().await;
+    }
+
+    #[tokio::test]
+    async fn a_queued_message_waits_for_the_turn_to_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let (manager, id) = setup(dir.path()).await;
+        let mut ready = manager.ready().unwrap();
+        // Nothing running: it goes at once.
+        manager.queue_message(&id, "one").await.unwrap();
+        assert!(manager.queued(&id).await.unwrap().is_empty());
+        until(async || state(&manager, &id).await == "idle").await;
+
+        manager.send(&id, "hang").await.unwrap();
+        manager.queue_message(&id, "two").await.unwrap();
+        manager.queue_message(&id, "three").await.unwrap();
+        let waiting = manager.queued(&id).await.unwrap();
+        assert_eq!(waiting.len(), 2);
+        manager.unqueue(&id, &waiting[1].id).await.unwrap();
+
+        // A stopped turn keeps it; the next one that succeeds sends it.
+        manager.stop(&id).await.unwrap();
+        assert_eq!(manager.queued(&id).await.unwrap().len(), 1);
+        manager.send(&id, "again").await.unwrap();
+        assert_eq!(ready.recv().await.unwrap(), id);
+        manager.send_queued(&id).await.unwrap();
+        assert!(manager.queued(&id).await.unwrap().is_empty());
+        until(async || state(&manager, &id).await == "idle").await;
+        let said = transcript::load(&manager.db, &id).await.unwrap();
+        assert!(format!("{said:?}").contains("two"));
         manager.stop_all().await;
     }
 }

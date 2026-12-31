@@ -141,6 +141,16 @@ pub(super) async fn serve(data_dir: PathBuf, build: u64, idle_exit: Duration) ->
         db,
         bus,
     });
+    if let Some(mut ready) = core.sessions.ready() {
+        let core = core.clone();
+        tokio::spawn(async move {
+            while let Some(id) = ready.recv().await {
+                if let Err(err) = core.sessions.send_queued(&id).await {
+                    eprintln!("could not send a queued message: {err}");
+                }
+            }
+        });
+    }
 
     let path = socket(&data_dir);
     // Left behind by a core that was killed; the lock says nobody is using it.

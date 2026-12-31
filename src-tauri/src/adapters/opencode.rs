@@ -123,6 +123,7 @@ impl AgentAdapter for OpenCodeAdapter {
             model_selection: true,
             permissions: true,
             multi_dir: true,
+            steering: false,
             accounts: false,
             // It has nothing between asking and not asking.
             approvals: &[Approval::Ask, Approval::All],

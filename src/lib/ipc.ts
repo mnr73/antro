@@ -111,6 +111,14 @@ export const ipc = {
         call<void>("rename_session", { sessionId, title }),
     sendMessage: (sessionId: string, text: string) =>
         call<void>("send_message", { sessionId, text }),
+    queueMessage: (sessionId: string, text: string) =>
+        call<void>("queue_message", { sessionId, text }),
+    queuedMessages: (sessionId: string) =>
+        call<{ id: string; content: string }[]>("queued_messages", { sessionId }),
+    unqueueMessage: (sessionId: string, id: string) =>
+        call<void>("unqueue_message", { sessionId, id }),
+    steerMessage: (sessionId: string, text: string) =>
+        call<void>("steer_message", { sessionId, text }),
     stopSession: (sessionId: string) => call<void>("stop_session", { sessionId }),
     deleteSession: (sessionId: string) => call<void>("delete_session", { sessionId }),
     getTranscript: (sessionId: string) => call<Entry[]>("get_transcript", { sessionId }),

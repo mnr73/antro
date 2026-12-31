@@ -10,6 +10,7 @@ mod local_config;
 pub mod manager;
 pub mod permissions;
 pub mod projects;
+pub mod queue;
 pub mod repo;
 #[cfg(feature = "desktop")]
 pub mod secrets;

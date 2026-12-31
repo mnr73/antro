@@ -7,6 +7,17 @@ Changing model or effort applies from the next turn; the conversation is kept.
 
 Drag a file from the file panel or your file manager into the box to add its path.
 
+## While the agent works
+
+- **Queue** (`Enter`): the message is sent when the turn ends. Until then you can edit or remove
+  it. It waits even if you close the window. If the turn is stopped or fails, it is sent after
+  your next one.
+- **Tell now** (`Ctrl`+`Enter`, Claude Code only): the agent gets it after the tool it is
+  running, without stopping.
+
+The approval mode can be changed at any time. A request already on screen still needs your
+answer. Model and effort apply from your next message.
+
 ## Approvals
 
 When the agent needs permission, a card shows the request and what it would do.

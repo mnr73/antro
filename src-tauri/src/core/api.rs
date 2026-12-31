@@ -172,6 +172,16 @@ impl Core {
                 let text: String = arg(params, "text")?;
                 json(self.sessions.send(&session()?, &text).await?)
             }
+            "queue_message" => {
+                let text: String = arg(params, "text")?;
+                json(self.sessions.queue_message(&session()?, &text).await?)
+            }
+            "queued_messages" => json(self.sessions.queued(&session()?).await?),
+            "unqueue_message" => json(self.sessions.unqueue(&session()?, &id()?).await?),
+            "steer_message" => {
+                let text: String = arg(params, "text")?;
+                json(self.sessions.steer(&session()?, &text).await?)
+            }
             "stop_session" => json(self.sessions.stop(&session()?).await?),
             "delete_session" => json(self.sessions.delete(&session()?).await?),
             "get_transcript" => json(self.sessions.transcript(&session()?).await?),
