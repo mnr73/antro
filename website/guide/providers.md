@@ -13,3 +13,9 @@ life.
 
 OpenCode allows shell commands and edits by default. Antro asks it to prompt for both, unless you
 have permission rules of your own, which are left alone.
+
+## Codex
+
+Codex works in its sandbox: it can write in the session's folders and has no network unless your
+Codex settings allow it. A changed approval mode applies from your next message. The ChatGPT
+sign-in is for local and open-source apps such as this one.

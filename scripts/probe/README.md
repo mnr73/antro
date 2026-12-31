@@ -6,13 +6,12 @@ building its adapter. Run them, then record the outcome in [`docs/feasibility.md
 | Script | What it verifies | Example |
 |---|---|---|
 | `acp-handshake.mjs` | ACP v1 `initialize` + `session/new`: capabilities, authMethods, sessionId | `node acp-handshake.mjs opencode acp` |
+| `codex-app-server.mjs` | Codex app server: two turns, one approval declined and one accepted | `node codex-app-server.mjs out.jsonl` |
 | `claude-stream.mjs` | Claude headless `stream-json`: typed `init` event, streaming, CLI-owned auth | `node claude-stream.mjs "Reply with exactly: OK"` |
 
 Other agents to probe in Phase 0 (install first):
 
 ```bash
-# Codex — JSONL events
-codex exec --json --sandbox read-only "Reply with exactly: OK"
 # Gemini / Antigravity — ACP or stream-json
 node acp-handshake.mjs gemini --acp
 node acp-handshake.mjs agy acp

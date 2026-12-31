@@ -21,7 +21,7 @@ use tokio::{
 
 use super::{build_of, socket, Core};
 use crate::{
-    adapters::{claude::ClaudeCodeAdapter, opencode::OpenCodeAdapter},
+    adapters::{claude::ClaudeCodeAdapter, codex::CodexAdapter, opencode::OpenCodeAdapter},
     db,
     error::Result,
     events::EventBus,
@@ -135,6 +135,7 @@ pub(super) async fn serve(data_dir: PathBuf, build: u64, idle_exit: Duration) ->
             vec![
                 Arc::new(ClaudeCodeAdapter::default()),
                 Arc::new(OpenCodeAdapter::default()),
+                Arc::new(CodexAdapter::default()),
             ],
         )
         .with_worktrees(data_dir.join("worktrees")),

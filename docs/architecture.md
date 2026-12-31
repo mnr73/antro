@@ -136,7 +136,7 @@ can't fork; hide "approve for session" if not supported).
     `destination: session`; its broader suggestions (directory access, `acceptEdits` next to a
     shell command) are dropped, and nothing is written to settings files. It lasts as long as the
     agent process.
-  - `CodexAdapter`: `codex exec --json` (+ `resume`/`fork`), sandbox + approval policy from config.
+  - `CodexAdapter`: `codex app-server` (see Codex below).
   - `OpenCodeAdapter`: ACP, or the server/SDK (`@opencode/sdk` / HTTP+SSE) for richer
     permission/worktree/PTY APIs.
   - `GeminiAdapter`: `--acp` preferred; else `-p --output-format stream-json --approval-mode …`.
@@ -177,6 +177,20 @@ the same conversation with `--model` / `--effort`. The choices come from the acc
 The window picks a sound from the event stream (finished, approval, question, failure). There is
 no question event, so a turn ending in a question mark counts as one. Custom files stay in the
 window's local storage. A closed window makes no sound.
+
+### Codex
+
+Driven over `codex app-server` (JSON-RPC on stdio), because `codex exec` cannot hand a permission
+request to the client. The sandbox is always `workspace-write`, with attached folders as extra
+writable roots. **Ask** and **Approve everything** use the `untrusted` policy, under which only
+commands Codex knows to be read-only run unasked; **Auto** uses `on-request`. A changed mode
+applies from the next turn, except approving everything, which Antro does itself. "Approve for
+session" is not offered. Terminal sessions are not imported. The user signs in with `codex login`;
+Antro reads only the exit code of `codex login status`.
+
+OpenAI allows local and open-source applications to use app-server sign-in, not commercial or
+hosted services, and recommends moving to Sign in with ChatGPT
+([app server docs](https://learn.chatgpt.com/docs/app-server)).
 
 ### OpenCode
 

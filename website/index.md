@@ -3,7 +3,7 @@ layout: home
 hero:
   name: Antro
   text: Your coding agents, in one window
-  tagline: A desktop workspace for Claude Code and OpenCode. Chat first, not terminal first.
+  tagline: A desktop workspace for Claude Code, OpenCode and Codex. Chat first, not terminal first.
   image:
     src: /logo.svg
     alt: Antro

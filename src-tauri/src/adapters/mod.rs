@@ -6,6 +6,7 @@
 pub mod claude;
 mod claude_account;
 mod claude_history;
+pub mod codex;
 pub mod opencode;
 mod opencode_usage;
 

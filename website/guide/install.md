@@ -4,8 +4,9 @@
 
 - Linux on x86_64. Ubuntu 22.04+ and Debian 12+ get a `.deb`; other distributions an AppImage.
 - At least one agent CLI, installed and signed in:
-  [Claude Code](https://code.claude.com/docs) 2.1.358 or newer, or
-  [OpenCode](https://opencode.ai) 2.7.0 or newer.
+  [Claude Code](https://code.claude.com/docs) 2.1.358 or newer,
+  [OpenCode](https://opencode.ai) 2.7.0 or newer, or
+  [Codex](https://developers.openai.com/codex) 0.180.0 or newer.
 
 ## Install
 

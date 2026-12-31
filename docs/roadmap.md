@@ -107,8 +107,8 @@ the desktop window. ACP permissions arrive with the ACP client in Phase 4.
 
 **Work**
 - `OpenCodeAdapter` via ACP (and/or server/SDK for permission/worktree/PTY APIs).
-- `CodexAdapter` via `codex exec --json` (+ resume/fork), sandbox + approval policy; pin version,
-  probe flags.
+- `CodexAdapter` via `codex app-server` (+ resume), sandbox + approval policy; pin version,
+  probe the protocol.
 - Auth-status detection + "Sign in" button that opens the official CLI login in a PTY panel.
 - Providers & Models UI (agent runtime vs API provider; API keys → OS store; model lists).
 
@@ -120,9 +120,9 @@ the desktop window. ACP permissions arrive with the ACP client in Phase 4.
 
 ---
 
-Status (2026-12-31): the rest of this phase is **deferred to a later version** by the owner.
-OpenCode (ACP) is implemented and passed a live reject-and-resume test; Codex,
-the sign-in terminal and API key management are not started.
+Status (2026-12-31): OpenCode (ACP) and Codex (app server) are implemented and each passed a live
+reject-and-resume test. The sign-in terminal and API key management are deferred to a later
+version by the owner.
 
 ## Phase 5 — Session workspace (Changes · History · Files · Logs)
 

@@ -22,3 +22,9 @@ Where ACP is absent or lags the vendor CLI, fall back to a **per-agent native ad
 - Native fallbacks protect us from adapter lag and version drift.
 - All adapters normalize to the single `AntroEvent` contract; the UI never sees agent specifics.
 - Verified locally: OpenCode 2.7.0 ACP `initialize` + `session/new` succeed (feasibility §2.2).
+
+## Update (2026-12-31): Codex
+Codex is driven by its native `codex app-server`, not `codex exec --json`: only the app server
+sends permission requests to the client. It is marked experimental, so the adapter pins a minimum
+version and is tested against a recorded conversation. Its sign-in may be used by local and
+open-source applications only; a commercial or hosted Antro would need another route.

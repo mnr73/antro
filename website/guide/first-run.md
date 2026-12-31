@@ -1,7 +1,7 @@
 # First run
 
-1. **Sign in to an agent** in a terminal, if you have not: `claude auth login` or
-   `opencode auth login`. Antro only checks whether you are signed in.
+1. **Sign in to an agent** in a terminal, if you have not: `claude auth login`,
+   `opencode auth login` or `codex login`. Antro only checks whether you are signed in.
 2. **Check Providers.** Each agent should say *Connected* or *Installed*.
 3. **Create a project**: a name and a folder.
 4. **Start a session**: pick the agent, and optionally the account, folders to attach and

@@ -156,7 +156,7 @@ fn parse_details(info: &Value, context: &Value, models: &Value, mcp: &Value) -> 
 }
 
 /// Epoch milliseconds as ISO 8601 UTC (Howard Hinnant's civil-from-days).
-fn iso(ms: i64) -> String {
+pub(super) fn iso(ms: i64) -> String {
     let seconds = ms.div_euclid(1000);
     let days = seconds.div_euclid(86_400) + 719_468;
     let time = seconds.rem_euclid(86_400);

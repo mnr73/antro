@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Codex CLI 0.180.0+ as a third agent: chat, approvals, attached folders, models and limits
 - While an agent works: queue a message for later, tell Claude Code something right away, and
   change the approval mode
 - Skills that teach an agent to change Antro's appearance and sounds and to run a server

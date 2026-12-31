@@ -1425,6 +1425,72 @@ done
     }
 
     #[tokio::test]
+    #[ignore = "needs a signed-in Codex; uses quota"]
+    async fn live_codex_reject_then_resume() {
+        use crate::adapters::codex::CodexAdapter;
+        let dir = tempfile::tempdir().unwrap();
+        let (_, _) = setup(dir.path()).await;
+        let pool = db::open(&dir.path().join("antro.db")).await.unwrap();
+        let project = projects::list(&pool).await.unwrap().remove(0);
+        let manager = SessionManager::new(
+            pool,
+            EventBus::new(),
+            vec![Arc::new(CodexAdapter::default())],
+        );
+        let id = manager
+            .create(NewSession {
+                project_id: project.id,
+                agent: "codex".into(),
+                title: "live".into(),
+                model: None,
+                effort: Some("low".into()),
+                account_id: None,
+                ..Default::default()
+            })
+            .await
+            .unwrap()
+            .session
+            .id;
+        let turn = async |text: &str| {
+            let mut asked = 0;
+            manager.send(&id, text).await.unwrap();
+            tokio::time::timeout(Duration::from_secs(150), async {
+                loop {
+                    match state(&manager, &id).await.as_str() {
+                        "waiting_approval" => {
+                            for r in permissions::pending(&manager.db).await.unwrap() {
+                                manager
+                                    .respond(&id, &r.request_id, Decision::Reject)
+                                    .await
+                                    .unwrap();
+                                asked += 1;
+                            }
+                        }
+                        "running" => {}
+                        other => break assert_eq!(other, "idle"),
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            })
+            .await
+            .expect("turn did not finish");
+            asked
+        };
+        let asked = turn("Remember the word walrus. Then run `mkdir refused_dir`.").await;
+        assert!(asked >= 1);
+        assert!(!dir.path().join("refused_dir").exists());
+
+        manager.stop_all().await;
+        turn("Which word did I ask you to remember? Reply with that word only.").await;
+        let entries = transcript::load(&manager.db, &id).await.unwrap();
+        let Some(Entry::Message { content, .. }) = entries.last() else {
+            panic!("no reply: {entries:?}");
+        };
+        assert!(content.to_lowercase().contains("walrus"), "{content}");
+        manager.stop_all().await;
+    }
+
+    #[tokio::test]
     async fn approve_all_answers_without_asking_and_records_it() {
         let dir = tempfile::tempdir().unwrap();
         let (manager, id) = setup(dir.path()).await;

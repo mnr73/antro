@@ -4,7 +4,7 @@
 
 A desktop workspace for AI coding agents: chat first, not terminal first.
 
-Antro runs the official **Claude Code** and **OpenCode** CLIs and gives them one window: chat,
+Antro runs the official **Claude Code**, **OpenCode** and **Codex** CLIs and gives them one window: chat,
 approvals, changes, git history, files and usage. Agents keep working when the window is closed,
 on your computer or on a server you reach over SSH.
 
@@ -24,7 +24,8 @@ curl -fsSL https://mnr73.github.io/antro/install.sh | sh
 ```
 
 You also need at least one agent CLI, installed and signed in:
-[Claude Code](https://code.claude.com/docs) 2.1.358+ or [OpenCode](https://opencode.ai) 2.7.0+.
+[Claude Code](https://code.claude.com/docs) 2.1.358+, [OpenCode](https://opencode.ai) 2.7.0+ or
+[Codex](https://developers.openai.com/codex) 0.180.0+.
 
 **Update:** *Settings → General → Update and restart*, or run the same command again.
 

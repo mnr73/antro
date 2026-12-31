@@ -131,9 +131,15 @@ operations against the background server); `opencode service`. Its server API ha
 **Permission**, Filesystem, **PTY**, **Worktree**, VCS and Event groups, and `@opencode/sdk`
 can embed the server in-process (`OpenCode.create()`, `sessions.create/prompt`, event streams).
 
-### 2.3 Not installed here yet
+### 2.3 Codex app server (2026-12-31, codex-cli 0.180.0)
 
-`codex`, `gemini`/`agy`, `grok` are not installed on this machine. Installing and probing them
+Probed with `scripts/probe/codex-app-server.mjs`. Command and file change requests reach the
+client; declining left no file behind. Approving a command does **not** lift the sandbox: under
+`read-only` an approved write still failed, so Antro uses `workspace-write`.
+
+### 2.4 Not installed here yet
+
+`gemini`/`agy` and `grok` are not installed on this machine. Installing and probing them
 is a Phase 0 exit task (their interfaces are documented below and are equally scriptable).
 
 ---
