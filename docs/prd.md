@@ -110,12 +110,9 @@ Built-in explorer: directory navigation, preview, search, create/delete/rename, 
 editor, changed-file indicators, diff integration. A repository switcher selects which repo the
 tree shows. Not a full IDE replacement.
 
-## 10. Terminal (optional panel)
+## 10. Terminal
 
-Direct access to the project environment and native CLI processes: multiple tabs, independent
-PTY sessions, shell/cwd selection, copy/paste, search, font config, ANSI colour. Each tab is
-scoped to a repository/working directory. Not the primary agent interface; structured agent
-events render as native UI, not raw terminal output.
+Dropped (2026-12-31): there is no terminal panel.
 
 ## 11. Providers & models
 
@@ -153,7 +150,7 @@ Remote execution layer is independent of local execution.
 │  one large rounded panel                                             │
 │   Dashboard  — or —  Session workspace                               │
 │   session header (title · status · repos · agent · model)            │
-│   tabs: Chat · Changes · Files · Terminal · Logs · Git               │
+│   tabs: Chat · Changes · History · Logs · Files panel               │
 │   body + inspector (thin dividers, not card soup)                    │
 └──────────────────────────────────────────────────────────────────────┘
 ```
@@ -176,7 +173,6 @@ A small but complete workflow:
 7. Tool-execution visualization.
 8. Permission approval interface.
 9. Basic Git (multi-repo aggregation) + file explorer + diff viewer.
-10. Optional terminal panel.
 11. Bidi-correct chat (Persian/English mixed); English UI.
 
 Remote execution, advanced provider management and extensive customization follow the MVP.

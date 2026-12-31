@@ -3,10 +3,13 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { usageBadges } from "@/lib/badges";
 import { formatCommand, formatTimeout } from "@/lib/command";
+import { parseDiff } from "@/lib/diff";
 import { textDirection } from "@/lib/direction";
 import { folderName, relativeTime, revealControls, timeUntil } from "@/lib/format";
+import { addCommits, newGraph, openEdges } from "@/lib/graph";
 import { renderMarkdown } from "@/lib/markdown";
 import { soundPicker } from "@/lib/sounds";
+import { treeRows } from "@/lib/tree";
 import { useChatStore } from "@/stores/chat";
 import { useEventsStore } from "@/stores/events";
 import { usePermissionsStore } from "@/stores/permissions";
@@ -234,5 +237,58 @@ describe("limits", () => {
         expect(timeUntil("2026-12-30T13:05:00Z", now)).toBe("in 3h 5m");
         expect(timeUntil("2027-01-01T14:00:00Z", now)).toBe("in 2d 4h");
         expect(timeUntil("2026-12-30T09:00:00Z", now)).toBe("now");
+    });
+});
+
+describe("workspace helpers", () => {
+    it("numbers both sides of a diff and keeps header-like lines inside a hunk", () => {
+        const rows = parseDiff(
+            "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n same\n--- gone\n+new\n",
+        );
+        expect(rows.map((r) => [r.kind, r.text, r.old, r.new])).toEqual([
+            ["file", "x", null, null],
+            ["hunk", "@@ -1,2 +1,2 @@", null, null],
+            ["same", "same", 1, 1],
+            ["del", "-- gone", 2, null],
+            ["add", "new", null, 2],
+        ]);
+    });
+
+    it("shows only what open folders hold", () => {
+        const folders: Record<string, { name: string; dir: boolean }[]> = {
+            "": [
+                { name: "src", dir: true },
+                { name: "a.txt", dir: false },
+            ],
+            src: [{ name: "main.ts", dir: false }],
+        };
+        const rows = (open: string[]) =>
+            treeRows(
+                (p) => folders[p],
+                (p) => open.includes(p),
+            ).map((r) => [r.path, r.depth]);
+        expect(rows([])).toEqual([
+            ["src", 0],
+            ["a.txt", 0],
+        ]);
+        expect(rows(["src"])).toEqual([
+            ["src", 0],
+            ["src/main.ts", 1],
+            ["a.txt", 0],
+        ]);
+    });
+
+    it("gives a merged branch its own lane and closes it at the fork", () => {
+        const graph = newGraph();
+        addCommits(graph, [
+            { hash: "m", parents: ["a", "b"] },
+            { hash: "a", parents: ["c"] },
+            { hash: "b", parents: ["c"] },
+            { hash: "c", parents: [] },
+        ]);
+        expect(graph.graph.nodes.map((n) => n.lane)).toEqual([0, 0, 1, 0]);
+        expect(graph.graph.width).toBe(2);
+        expect(graph.graph.edges).toHaveLength(4);
+        expect(openEdges(graph)).toEqual([]);
     });
 });

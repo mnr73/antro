@@ -1,6 +1,7 @@
 /** The only module that talks to the core. */
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
@@ -8,13 +9,19 @@ import type { AntroEvent, Decision } from "@/types/events";
 import type {
     AccountReport,
     AgentInfo,
+    Commit,
+    DirEntry,
     Entry,
+    FileMatch,
+    FileText,
+    GitAction,
     Login,
     NewSession,
     PathInfo,
     PermissionRecord,
     Project,
     ProjectInput,
+    Repo,
     Session,
     TerminalSession,
     UsageSummary,
@@ -48,6 +55,22 @@ export const ipc = {
         call<AccountReport>("agent_account", { agent, accountId }),
     agentUsage: (agent: string, accountId: string | null) =>
         call<UsageSummary>("agent_usage", { agent, accountId }),
+    sessionRepos: (sessionId: string) => call<Repo[]>("session_repos", { sessionId }),
+    fileDiff: (sessionId: string, root: string, path: string, staged: boolean) =>
+        call<FileText>("file_diff", { sessionId, root, path, staged }),
+    gitAction: (sessionId: string, root: string, action: GitAction) =>
+        call<string>("git_action", { sessionId, root, action }),
+    repoCommits: (sessionId: string, root: string, limit: number) =>
+        call<Commit[]>("repo_commits", { sessionId, root, limit }),
+    commitDiff: (sessionId: string, root: string, hash: string) =>
+        call<FileText>("commit_diff", { sessionId, root, hash }),
+    fileRoots: (sessionId: string) => call<string[]>("file_roots", { sessionId }),
+    listDir: (sessionId: string, root: string, path: string) =>
+        call<DirEntry[]>("list_dir", { sessionId, root, path }),
+    searchFiles: (sessionId: string, query: string) =>
+        call<FileMatch[]>("search_files", { sessionId, query }),
+    readFile: (sessionId: string, root: string, path: string) =>
+        call<FileText>("read_file", { sessionId, root, path }),
     listAccounts: () => call<Login[]>("list_accounts"),
     addAccount: (agent: string, name: string, configDir: string) =>
         call<Login>("add_account", { agent, name, configDir }),
@@ -97,4 +120,12 @@ export async function onCoreConnected(handler: (outdated: boolean) => void): Pro
     if (isTauri()) {
         await listen<{ outdated: boolean }>("antro://core", (e) => handler(e.payload.outdated));
     }
+}
+
+/** Files dropped onto the window from outside, as absolute paths. Returns how to stop. */
+export async function onFilesDropped(handler: (paths: string[]) => void): Promise<() => void> {
+    if (!isTauri()) return () => {};
+    return getCurrentWebview().onDragDropEvent((e) => {
+        if (e.payload.type === "drop") handler(e.payload.paths);
+    });
 }

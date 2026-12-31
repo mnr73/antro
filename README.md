@@ -32,18 +32,17 @@ agent, coral reserved for warnings/approvals.
 - Screenshots: [`docs/design/screenshots/`](docs/design/screenshots/)
 - Tokens & rules: [`docs/design/design-system.md`](docs/design/design-system.md)
 
-Screens: Dashboard, and the session workspace tabs **Chat · Changes · Files · Terminal · Logs · Git**.
+Screens: Dashboard, and the session workspace tabs **Chat · Changes · Graph · Logs**, with a Files side panel.
 The UI is **English-only**; the chat itself is bidi-correct (Persian/Arabic + English mixed,
 code/paths always LTR). See [ADR 0005](docs/adr/0005-english-ui-bidi-chat.md).
 
-Sessions can span **multiple repositories** (project repo + linked repos). Changes and Git
-aggregate every repo the session touched; commits are created per repository.
+Sessions can span **multiple repositories** (project repo + linked repos). Changes and History
+aggregate every repo the session changed; commits are created per repository.
 See [ADR 0004](docs/adr/0004-multi-repo-sessions.md).
 
 ## Stack
 
 Tauri 2 · Rust core · Vue 3 + TypeScript · Tailwind CSS · shadcn-vue · Pinia · SQLite ·
-PTY (portable-pty) · Monaco/CodeMirror for code & diff · xterm.js for the optional terminal ·
 SSH for remote machines (later phase).
 
 ## Status

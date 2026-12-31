@@ -16,7 +16,7 @@ use crate::{
     projects::{self, ProjectInput},
     repo,
     sessions::{self, NewSession},
-    settings, usage,
+    settings, usage, workspace,
 };
 
 pub struct Core {
@@ -50,6 +50,23 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
 }
 
 impl Core {
+    async fn trace(&self, session_id: &str) -> Result<workspace::Trace> {
+        let session = sessions::get(&self.db, session_id).await?;
+        let calls: Vec<(String, String)> =
+            sqlx::query_as("SELECT name, input FROM tool_calls WHERE session_id = ?1")
+                .bind(session_id.to_owned())
+                .fetch_all(&self.db)
+                .await?;
+        Ok(workspace::Trace {
+            cwd: session.cwd.into(),
+            started: session.created_at,
+            tools: calls
+                .into_iter()
+                .map(|(name, input)| (name, serde_json::from_str(&input).unwrap_or_default()))
+                .collect(),
+        })
+    }
+
     pub async fn call(&self, method: &str, params: &Value) -> Result<Value> {
         let id = || arg::<String>(params, "id");
         let session = || arg::<String>(params, "sessionId");
@@ -169,6 +186,56 @@ impl Core {
                 let agent: String = arg(params, "agent")?;
                 let account: Option<String> = arg(params, "accountId")?;
                 json(usage::summary(&self.db, &agent, account.as_deref()).await?)
+            }
+            "session_repos" => {
+                let trace = self.trace(&session()?).await?;
+                json(blocking(move || workspace::repos(&trace)).await?)
+            }
+            "file_diff" => {
+                let trace = self.trace(&session()?).await?;
+                let root: PathBuf = arg(params, "root")?;
+                let path: String = arg(params, "path")?;
+                let staged: bool = arg(params, "staged")?;
+                json(blocking(move || workspace::diff(&trace, &root, &path, staged)).await??)
+            }
+            "git_action" => {
+                let trace = self.trace(&session()?).await?;
+                let root: PathBuf = arg(params, "root")?;
+                let action: workspace::Action = arg(params, "action")?;
+                json(workspace::run(&trace, &root, &action).await?)
+            }
+            "repo_commits" => {
+                let trace = self.trace(&session()?).await?;
+                let root: PathBuf = arg(params, "root")?;
+                let limit: usize = arg(params, "limit")?;
+                json(blocking(move || workspace::commits(&trace, &root, limit)).await??)
+            }
+            "commit_diff" => {
+                let trace = self.trace(&session()?).await?;
+                let root: PathBuf = arg(params, "root")?;
+                let hash: String = arg(params, "hash")?;
+                json(blocking(move || workspace::commit_diff(&trace, &root, &hash)).await??)
+            }
+            "file_roots" => {
+                let trace = self.trace(&session()?).await?;
+                json(blocking(move || workspace::roots(&trace)).await?)
+            }
+            "list_dir" => {
+                let trace = self.trace(&session()?).await?;
+                let root: PathBuf = arg(params, "root")?;
+                let path: String = arg(params, "path")?;
+                json(blocking(move || workspace::list_dir(&trace, &root, &path)).await??)
+            }
+            "search_files" => {
+                let trace = self.trace(&session()?).await?;
+                let query: String = arg(params, "query")?;
+                json(blocking(move || workspace::search(&trace, &query)).await?)
+            }
+            "read_file" => {
+                let trace = self.trace(&session()?).await?;
+                let root: PathBuf = arg(params, "root")?;
+                let path: String = arg(params, "path")?;
+                json(blocking(move || workspace::read_file(&trace, &root, &path)).await??)
             }
             "get_setting" => {
                 let key: String = arg(params, "key")?;

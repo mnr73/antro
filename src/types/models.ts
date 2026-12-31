@@ -180,3 +180,55 @@ export interface Login {
     name: string;
     configDir: string;
 }
+
+export interface Change {
+    path: string;
+    /** The previous name of a renamed file. */
+    oldPath: string | null;
+    /** `M`, `A`, `D`, `R` or `U` (conflict). */
+    status: string;
+    added: number | null;
+    removed: number | null;
+}
+
+export interface Repo {
+    root: string;
+    name: string;
+    branch: string | null;
+    upstream: string | null;
+    ahead: number;
+    behind: number;
+    staged: Change[];
+    unstaged: Change[];
+}
+
+export interface Commit {
+    hash: string;
+    parents: string[];
+    author: string;
+    time: number;
+    refs: string;
+    subject: string;
+    inSession: boolean;
+}
+
+export interface DirEntry {
+    name: string;
+    dir: boolean;
+}
+
+export interface FileMatch {
+    root: string;
+    path: string;
+}
+
+export type GitAction =
+    | { kind: "stage" | "unstage"; paths: string[] }
+    | { kind: "commit"; message: string }
+    | { kind: "fetch" | "pull" | "push" };
+
+export interface FileText {
+    content: string;
+    binary: boolean;
+    truncated: boolean;
+}

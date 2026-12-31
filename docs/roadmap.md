@@ -120,23 +120,32 @@ the desktop window. ACP permissions arrive with the ACP client in Phase 4.
 
 ---
 
-Status (2026-12-31): OpenCode (ACP) is implemented and passed a live reject-and-resume test; Codex,
+Status (2026-12-31): the rest of this phase is **deferred to a later version** by the owner.
+OpenCode (ACP) is implemented and passed a live reject-and-resume test; Codex,
 the sign-in terminal and API key management are not started.
 
-## Phase 5 — Workspace tabs (Changes · Files · Terminal · Logs · Git)
+## Phase 5 — Session workspace (Changes · History · Files · Logs)
 
-**Goal:** the full Orbit session workspace on a real session.
+**Goal:** see what a session did, without leaving Antro.
+
+Git covers stage, commit, fetch, pull, push and a commit graph ([ADR 0008](adr/0008-git-from-the-app.md)).
+There is no terminal (decided 2026-12-31).
 
 **Work**
-- **Changes:** unified/split diff (Monaco/CodeMirror), per-file stats, stage/unstage, commit bar.
-- **Files:** tree + preview + search + changed markers + repo switcher.
-- **Terminal:** portable-pty + xterm.js, tabs scoped to repo/cwd, ANSI, resize.
+- **Changes:** repositories the session changed, each with all its uncommitted files; unified diff
+  and per-file stats, stage/unstage, commit, fetch/pull/push.
+- **Graph:** commit graph of all branches per repository with each commit's diff.
+- **Files:** a side panel, not a tab: tree, search, read-only preview, drag or add a path into the
+  message.
 - **Logs:** structured `execution_events` stream, filters, follow-live, export.
-- **Git:** status, history graph, branches, worktrees, stage/commit (per repo).
+
+Status (2026-12-31): Changes, Graph and Files are implemented and covered by core tests; they
+have not been checked by hand in the desktop window. Logs is not started. Split diff and syntax
+highlighting are not built.
 
 **Exit gate**
-- [ ] All six tabs render live data for a real session and match the Orbit screenshots.
-- [ ] Diff shows real edits; commit creates a real commit; terminal runs a real command.
+- [ ] Changes, Graph and Logs render live data for a real session and match the Orbit style.
+- [ ] Diff shows real edits; a dragged file lands in the message as its path.
 - [ ] Logs show the session's typed events incl. permission requests.
 
 ---
@@ -149,13 +158,13 @@ the sign-in terminal and API key management are not started.
 - `session_repositories[]` (project/linked), attach/detach repos, per-repo worktrees.
 - Per-agent multi-dir wiring: Claude `--add-dir`, OpenCode `additionalDirectories`, Codex
   `--add-dir`, Gemini `--include-directories`, Grok cwd/worktree.
-- **Changes/Git aggregation** across repos (grouped files, merged filterable history with one
-  lane per repo, per-repo sync/stash); per-repo commit; optional "Commit all (N commits)".
+- **Changes/History aggregation** across repos (grouped files, merged filterable history with one
+  lane per repo).
 - Capability matrix: show multi-repo only where the agent supports it.
 
 **Exit gate**
 - [ ] A single session edits 3 repos; Changes lists all 5 files grouped by repo with correct totals.
-- [ ] Git shows merged history + per-repo ahead/behind; committing one repo doesn't touch others.
+- [ ] History shows merged history + per-repo ahead/behind.
 - [ ] Worktree creation is explicit; two sessions can work the same repo in separate worktrees.
 
 **🏁 MVP = Phases 1–6.**

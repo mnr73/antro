@@ -6,7 +6,7 @@ The core never imports agent-specific code; agents plug in through adapters.
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
 │ Desktop UI — Vue 3 + TS + Tailwind + shadcn-vue + Pinia                 │
-│ Dashboard · Session workspace (Chat/Changes/Files/Terminal/Logs/Git)   │
+│ Dashboard · Session workspace (Chat/Changes/History/Logs, Files panel) │
 │ Providers · Machines · Settings                                        │
 ├──────────────────────────────────────────────────────────────────────┤
 │ Tauri 2 IPC — commands (request/response) + events (stream)             │
@@ -30,13 +30,14 @@ The core never imports agent-specific code; agents plug in through adapters.
 - **Shell:** slim icon rail (Dashboard, Projects, Sessions, Machines, Providers, Settings),
   search-first top bar (⌘K), one large rounded panel. Orbit design language
   ([design-system](design/design-system.md)).
-- **Session workspace tabs:** Chat, Changes, Files, Terminal, Logs, Git.
+- **Session workspace tabs:** Chat, Changes, Graph (Logs to come), and a Files side panel. Git
+  actions are user-initiated only (ADR 0008); there is no terminal.
 - **Chat renderer:** bidi-aware. RTL paragraphs (fa/ar) with isolated LTR runs for code, paths,
   URLs; markdown + syntax highlighting; streaming deltas; tool-call cards; permission cards.
   UI chrome is English-only ([ADR 0005](adr/0005-english-ui-bidi-chat.md)).
 - **State:** Pinia stores per domain (projects, sessions, messages, agents, providers, git,
   terminal). The UI is a pure consumer of core events; it never talks to a CLI directly.
-- **Editor/diff:** Monaco or CodeMirror; **terminal:** xterm.js bound to a core PTY.
+- **Diff:** unified diffs from `git`, rendered by the UI; no editor component.
 
 ## 2. IPC (Tauri 2)
 
@@ -55,7 +56,7 @@ The core never imports agent-specific code; agents plug in through adapters.
 | `ProcessSupervisor` | spawn in a process group, track children, graceful stop, kill-tree, reap orphans, cwd jail to session repos |
 | `EventBus` | normalize adapter output into `AntroEvent`, persist, fan out to UI |
 | `PermissionBroker` | receive permission requests, surface to UI, forward the user's decision back to the agent; never bypass |
-| `GitService` | repo detection, status, diff, stage/commit (per repo), branches, worktrees, history; multi-repo aggregation |
+| `workspace` | repositories a session changed (from its tool calls and file times), status, diffs, commit graph, file listing and preview; the git actions of ADR 0008 |
 | `FileService` | tree, read/write/rename/delete, search, changed-file markers |
 | `PtyService` | portable-pty sessions (ConPTY on Windows), tabs, resize, ANSI |
 | `Storage` | SQLite via sqlx, migrations; big logs/blobs stored separately |

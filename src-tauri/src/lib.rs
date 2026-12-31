@@ -14,6 +14,7 @@ pub mod settings;
 pub mod supervisor;
 pub mod transcript;
 pub mod usage;
+pub mod workspace;
 
 use std::path::PathBuf;
 

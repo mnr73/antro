@@ -1,10 +1,22 @@
 <script setup lang="ts">
-import { useDocumentVisibility, useIntervalFn } from "@vueuse/core";
-import { computed, nextTick, reactive, ref, useTemplateRef, watch } from "vue";
+import { useDocumentVisibility, useIntervalFn, useTextareaAutosize } from "@vueuse/core";
+import {
+    computed,
+    nextTick,
+    onMounted,
+    onUnmounted,
+    reactive,
+    ref,
+    useTemplateRef,
+    watch,
+} from "vue";
 
 import ApprovalCard from "@/components/ApprovalCard.vue";
+import ChangesTab from "@/components/ChangesTab.vue";
 import ChatMinimap from "@/components/ChatMinimap.vue";
 import CopyButton from "@/components/CopyButton.vue";
+import FilesPanel from "@/components/FilesPanel.vue";
+import HistoryTab from "@/components/HistoryTab.vue";
 import ModelPicker from "@/components/ModelPicker.vue";
 import StatusPill from "@/components/StatusPill.vue";
 import TitleInput from "@/components/TitleInput.vue";
@@ -13,8 +25,9 @@ import UsageBadges from "@/components/UsageBadges.vue";
 import Button from "@/components/ui/Button.vue";
 import { agentIdentity } from "@/lib/agents";
 import { textDirection } from "@/lib/direction";
-import { errorMessage, ipc, openExternal } from "@/lib/ipc";
+import { errorMessage, ipc, onFilesDropped, openExternal } from "@/lib/ipc";
 import { renderMarkdown } from "@/lib/markdown";
+import { pathReference } from "@/lib/reference";
 import { useAccountStore } from "@/stores/account";
 import { useAgentsStore } from "@/stores/agents";
 import { useChatStore } from "@/stores/chat";
@@ -22,6 +35,7 @@ import { useLoginsStore } from "@/stores/logins";
 import { usePermissionsStore } from "@/stores/permissions";
 import { useSessionsStore } from "@/stores/sessions";
 import { useUiStore } from "@/stores/ui";
+import { useWorkspaceStore } from "@/stores/workspace";
 import type { Approval } from "@/types/models";
 
 const ui = useUiStore();
@@ -47,6 +61,55 @@ const draft = computed({
     set: (value) => (chat.drafts[ui.activeSessionId ?? ""] = value),
 });
 const confirmingDelete = ref(false);
+
+const workspace = useWorkspaceStore();
+const TABS = { chat: "Chat", changes: "Changes", history: "Graph" } as const;
+const tab = ref<keyof typeof TABS>("chat");
+const showFiles = ref(false);
+const changeCount = computed(() =>
+    (workspace.entry(ui.activeSessionId ?? "").repos ?? []).reduce(
+        (n, r) => n + r.staged.length + r.unstaged.length,
+        0,
+    ),
+);
+// The disk is read when a session opens, when a turn ends and when a tab is opened.
+watch(
+    [() => ui.activeSessionId, busy, tab],
+    ([id, working]) => {
+        if (id && !working) void workspace.load(id);
+    },
+    { immediate: true },
+);
+
+/** Puts paths where the reader can finish the sentence around them. */
+function insert(...paths: string[]) {
+    tab.value = "chat";
+    const gap = draft.value && !/\s$/.test(draft.value) ? " " : "";
+    draft.value += `${gap}${paths.join(" ")} `;
+}
+
+let unlisten = () => {};
+let gone = false;
+onMounted(async () => {
+    const stop = await onFilesDropped((paths) => {
+        if (session.value) insert(...paths.map(pathReference));
+    });
+    if (gone) stop();
+    else unlisten = stop;
+});
+onUnmounted(() => {
+    gone = true;
+    unlisten();
+});
+
+/** The composer grows with its text, up to the height its class allows. */
+const composer = useTemplateRef("composer");
+const { triggerResize } = useTextareaAutosize({
+    element: computed(() => composer.value ?? undefined),
+    input: draft,
+});
+// A hidden textarea has no height to measure.
+watch(tab, () => nextTick(triggerResize));
 
 const account = useAccountStore();
 const logins = useLoginsStore();
@@ -161,6 +224,7 @@ watch(
         confirmingDelete.value = false;
         pinned = true;
         from.value = null;
+        tab.value = "chat";
         if (!id) return;
         try {
             await chat.load(id);
@@ -304,6 +368,14 @@ const remove = () =>
                 </span>
                 <StatusPill :state="session.state" />
             </div>
+            <Button
+                :variant="showFiles ? 'outline' : 'ghost'"
+                size="sm"
+                :aria-pressed="showFiles"
+                @click="showFiles = !showFiles"
+            >
+                Files
+            </Button>
             <Button v-if="busy" variant="outline" size="sm" @click="stop">Stop</Button>
             <Button v-if="confirmingDelete" variant="danger" size="sm" @click="remove">
                 Confirm delete
@@ -313,129 +385,194 @@ const remove = () =>
             </Button>
         </header>
 
-        <div class="relative min-h-0 flex-1">
-            <div ref="scroller" class="h-full overflow-y-auto" @scroll="onScroll">
-                <div
-                    class="mx-auto flex max-w-[780px] flex-col gap-3 px-6 py-5"
-                    :class="questions.length > 1 && 'pr-11'"
-                >
-                    <Button v-if="start > 0" variant="ghost" size="sm" @click="showEarlier">
-                        Show earlier messages
-                    </Button>
-                    <p v-if="entries.length === 0" class="text-faint">
-                        Send a message to start. The agent asks before actions that need approval.
-                    </p>
-                    <template v-for="(entry, offset) in visible" :key="`${entry.kind}:${entry.id}`">
-                        <ToolCard v-if="entry.kind === 'tool'" :tool="entry" />
-                        <div
-                            v-else-if="entry.role === 'user'"
-                            :data-index="start + offset"
-                            class="bg-ring/15 border-ring rounded-card prose-chat text-ink max-w-[85%] self-end border-s-4 px-3.5 py-2 whitespace-pre-wrap"
-                            :dir="textDirection(entry.content)"
-                        >
-                            {{ entry.content }}
-                        </div>
-                        <div v-else>
-                            <div
-                                class="prose-chat"
-                                @click="onLink"
-                                v-html="renderMarkdown(entry.content)"
-                            />
-                            <CopyButton :text="entry.content" class="mt-1" />
-                        </div>
-                    </template>
-                    <ApprovalCard v-for="r in requests" :key="r.requestId" :request="r" />
-                    <p
-                        v-if="session.state === 'running'"
-                        class="text-faint animate-pulse text-[12px]"
-                    >
-                        Working…
-                    </p>
-                    <p
-                        v-if="sessions.failures[session.id]"
-                        role="alert"
-                        class="text-warn"
-                        dir="auto"
-                    >
-                        {{ sessions.failures[session.id] }}
-                    </p>
-                    <p v-if="error" role="alert" class="text-warn">{{ error }}</p>
-                </div>
-            </div>
-            <ChatMinimap v-if="questions.length > 1" :questions="questions" @jump="jump" />
-        </div>
+        <nav class="border-line flex gap-1 border-b px-6 py-1.5" aria-label="Session">
+            <Button
+                v-for="(label, key) in TABS"
+                :key="key"
+                :variant="tab === key ? 'outline' : 'ghost'"
+                :aria-current="tab === key ? 'page' : undefined"
+                size="sm"
+                @click="tab = key"
+            >
+                {{ label }}
+                <span v-if="key === 'changes' && changeCount" class="text-faint ml-1">
+                    {{ changeCount }}
+                </span>
+            </Button>
+        </nav>
 
-        <form class="border-line border-t px-6 py-3" @submit.prevent="send">
-            <ul
-                v-if="commands.length"
-                class="bg-panel border-line-2 rounded-card mx-auto mb-2 max-w-[732px] border p-1.5"
-                role="listbox"
-                aria-label="Commands"
-            >
-                <li v-for="(c, i) in commands" :key="c.name">
-                    <button
-                        type="button"
-                        role="option"
-                        :aria-selected="i === highlighted"
-                        class="rounded-control flex w-full items-baseline gap-3 px-3 py-1.5 text-left"
-                        :class="i === highlighted && 'bg-panel-2'"
-                        @mouseenter="highlighted = i"
-                        @click="complete(c.name)"
-                    >
-                        <span class="text-ink shrink-0 font-mono">/{{ c.name }}</span>
-                        <span class="text-faint truncate text-[12px]">{{ c.description }}</span>
-                    </button>
-                </li>
-            </ul>
-            <div
-                class="bg-panel-2 border-line rounded-card focus-within:border-ring mx-auto max-w-[732px] border p-2 flex flex-col gap-1"
-            >
-                <textarea
-                    v-model="draft"
-                    rows="2"
-                    :dir="textDirection(draft)"
-                    aria-label="Message"
-                    :placeholder="
-                        resumable
-                            ? 'Send a message to resume…'
-                            : 'Message the agent, or / for commands…'
-                    "
-                    class="prose-chat text-ink w-full resize-none bg-transparent px-2 py-1 outline-none"
-                    @keydown="onKeydown"
+        <div class="flex min-h-0 flex-1">
+            <div class="flex min-w-0 flex-1 flex-col" data-drop-message>
+                <ChangesTab
+                    v-if="tab === 'changes'"
+                    :key="session.id"
+                    :session-id="session.id"
+                    class="min-h-0 flex-1"
                 />
-                <div class="flex flex-wrap items-center justify-end gap-2">
-                    <select
-                        v-if="approvals.length"
-                        aria-label="Approval mode"
-                        class="bg-panel-2 rounded-lg border py-1 pl-2.5 text-[12px] disabled:opacity-60"
-                        :class="
-                            session.approval === 'all'
-                                ? 'border-warn text-warn'
-                                : 'border-line text-ink'
-                        "
-                        :value="session.approval ?? 'ask'"
-                        :disabled="busy"
-                        @change="pending.approval = ($event.target as HTMLSelectElement).value"
-                    >
-                        <option v-for="mode in approvals" :key="mode" :value="mode">
-                            {{ APPROVALS[mode] }}
-                        </option>
-                    </select>
-                    <ModelPicker
-                        compact
-                        :agent="session.agent"
-                        :login="session.accountId ?? null"
-                        :disabled="busy"
-                        :model="session.model ?? ''"
-                        :effort="session.effort ?? ''"
-                        @update:model="(value) => (pending.model = value)"
-                        @update:effort="(value) => (pending.effort = value)"
-                    />
-                    <Button type="submit" size="sm" :disabled="busy || !draft.trim()">
-                        {{ resumable ? "Resume" : "Send" }}
-                    </Button>
+                <HistoryTab
+                    v-if="tab === 'history'"
+                    :key="session.id"
+                    :session-id="session.id"
+                    class="min-h-0 flex-1"
+                />
+                <!-- Hidden, not destroyed, so the reader's place in the chat is kept. -->
+                <div v-show="tab === 'chat'" class="flex min-h-0 flex-1 flex-col">
+                    <div class="relative min-h-0 flex-1">
+                        <div ref="scroller" class="h-full overflow-y-auto" @scroll="onScroll">
+                            <div
+                                class="mx-auto flex max-w-[780px] flex-col gap-3 px-6 py-5"
+                                :class="questions.length > 1 && 'pr-11'"
+                            >
+                                <Button
+                                    v-if="start > 0"
+                                    variant="ghost"
+                                    size="sm"
+                                    @click="showEarlier"
+                                >
+                                    Show earlier messages
+                                </Button>
+                                <p v-if="entries.length === 0" class="text-faint">
+                                    Send a message to start. The agent asks before actions that need
+                                    approval.
+                                </p>
+                                <template
+                                    v-for="(entry, offset) in visible"
+                                    :key="`${entry.kind}:${entry.id}`"
+                                >
+                                    <ToolCard v-if="entry.kind === 'tool'" :tool="entry" />
+                                    <div
+                                        v-else-if="entry.role === 'user'"
+                                        :data-index="start + offset"
+                                        class="bg-ring/15 border-ring rounded-card prose-chat text-ink max-w-[85%] self-end border-s-4 px-3.5 py-2 whitespace-pre-wrap"
+                                        :dir="textDirection(entry.content)"
+                                    >
+                                        {{ entry.content }}
+                                    </div>
+                                    <div v-else>
+                                        <div
+                                            class="prose-chat"
+                                            @click="onLink"
+                                            v-html="renderMarkdown(entry.content)"
+                                        />
+                                        <CopyButton :text="entry.content" class="mt-1" />
+                                    </div>
+                                </template>
+                                <ApprovalCard
+                                    v-for="r in requests"
+                                    :key="r.requestId"
+                                    :request="r"
+                                />
+                                <p
+                                    v-if="session.state === 'running'"
+                                    class="text-faint animate-pulse text-[12px]"
+                                >
+                                    Working…
+                                </p>
+                                <p
+                                    v-if="sessions.failures[session.id]"
+                                    role="alert"
+                                    class="text-warn"
+                                    dir="auto"
+                                >
+                                    {{ sessions.failures[session.id] }}
+                                </p>
+                                <p v-if="error" role="alert" class="text-warn">{{ error }}</p>
+                            </div>
+                        </div>
+                        <ChatMinimap
+                            v-if="questions.length > 1"
+                            :questions="questions"
+                            @jump="jump"
+                        />
+                    </div>
+
+                    <form class="border-line border-t px-6 py-3" @submit.prevent="send">
+                        <ul
+                            v-if="commands.length"
+                            class="bg-panel border-line-2 rounded-card mx-auto mb-2 max-w-[732px] border p-1.5"
+                            role="listbox"
+                            aria-label="Commands"
+                        >
+                            <li v-for="(c, i) in commands" :key="c.name">
+                                <button
+                                    type="button"
+                                    role="option"
+                                    :aria-selected="i === highlighted"
+                                    class="rounded-control flex w-full items-baseline gap-3 px-3 py-1.5 text-left"
+                                    :class="i === highlighted && 'bg-panel-2'"
+                                    @mouseenter="highlighted = i"
+                                    @click="complete(c.name)"
+                                >
+                                    <span class="text-ink shrink-0 font-mono">/{{ c.name }}</span>
+                                    <span class="text-faint truncate text-[12px]">{{
+                                        c.description
+                                    }}</span>
+                                </button>
+                            </li>
+                        </ul>
+                        <div
+                            class="bg-panel-2 border-line rounded-card focus-within:border-ring mx-auto max-w-[732px] border p-2 flex flex-col gap-1"
+                        >
+                            <textarea
+                                ref="composer"
+                                v-model="draft"
+                                rows="2"
+                                :dir="textDirection(draft)"
+                                aria-label="Message"
+                                :placeholder="
+                                    resumable
+                                        ? 'Send a message to resume…'
+                                        : 'Message the agent, or / for commands…'
+                                "
+                                class="prose-chat text-ink max-h-60 min-h-16 w-full resize-none overflow-y-auto bg-transparent px-2 py-1 outline-none"
+                                @keydown="onKeydown"
+                            />
+                            <div class="flex flex-wrap items-center justify-end gap-2">
+                                <select
+                                    v-if="approvals.length"
+                                    aria-label="Approval mode"
+                                    class="bg-panel-2 rounded-lg border py-1 pl-2.5 text-[12px] disabled:opacity-60"
+                                    :class="
+                                        session.approval === 'all'
+                                            ? 'border-warn text-warn'
+                                            : 'border-line text-ink'
+                                    "
+                                    :value="session.approval ?? 'ask'"
+                                    :disabled="busy"
+                                    @change="
+                                        pending.approval = (
+                                            $event.target as HTMLSelectElement
+                                        ).value
+                                    "
+                                >
+                                    <option v-for="mode in approvals" :key="mode" :value="mode">
+                                        {{ APPROVALS[mode] }}
+                                    </option>
+                                </select>
+                                <ModelPicker
+                                    compact
+                                    :agent="session.agent"
+                                    :login="session.accountId ?? null"
+                                    :disabled="busy"
+                                    :model="session.model ?? ''"
+                                    :effort="session.effort ?? ''"
+                                    @update:model="(value) => (pending.model = value)"
+                                    @update:effort="(value) => (pending.effort = value)"
+                                />
+                                <Button type="submit" size="sm" :disabled="busy || !draft.trim()">
+                                    {{ resumable ? "Resume" : "Send" }}
+                                </Button>
+                            </div>
+                        </div>
+                    </form>
                 </div>
             </div>
-        </form>
+            <FilesPanel
+                v-if="showFiles"
+                :key="session.id"
+                :session-id="session.id"
+                @insert="insert"
+            />
+        </div>
     </div>
 </template>
