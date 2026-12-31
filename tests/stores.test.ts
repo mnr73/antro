@@ -8,7 +8,7 @@ import { textDirection } from "@/lib/direction";
 import { folderName, relativeTime, revealControls, timeUntil } from "@/lib/format";
 import { addCommits, newGraph, openEdges } from "@/lib/graph";
 import { renderMarkdown } from "@/lib/markdown";
-import { splitSkills, withSkills } from "@/lib/skills";
+import { searchSkills, splitSkills, withSkills } from "@/lib/skills";
 import { soundPicker } from "@/lib/sounds";
 import { treeRows } from "@/lib/tree";
 import { useChatStore } from "@/stores/chat";
@@ -312,5 +312,33 @@ describe("skill requests", () => {
             paths: ["/s/a/SKILL.md"],
             directories: ["~/skills"],
         });
+    });
+});
+
+describe("skill search", () => {
+    const skill = (name: string, description = "", folder = name) => ({
+        name,
+        description,
+        path: `/home/u/skills/${folder}/SKILL.md`,
+    });
+    const all = [
+        skill("guides", "How to build a release"),
+        skill("ui-ux-pro", "Interfaces"),
+        skill("frontend-design", "Better UI and UX"),
+        skill("notes", "", "writing/notes"),
+    ];
+    const names = (query: string) => searchSkills(all, query).map((s) => s.name);
+
+    it("matches every word in any order, the name before the description", () => {
+        expect(names("ui ux").slice(0, 2)).toEqual(["ui-ux-pro", "frontend-design"]);
+        expect(names("ux UI")[0]).toBe("ui-ux-pro");
+    });
+
+    it("looks in the description and the path, and forgives left out letters", () => {
+        expect(names("release")).toEqual(["guides"]);
+        expect(names("writing")).toEqual(["notes"]);
+        expect(names("dsgn")).toEqual(["frontend-design"]);
+        expect(names("zzz")).toEqual([]);
+        expect(names("")).toHaveLength(4);
     });
 });

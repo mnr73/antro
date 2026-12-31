@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 
+import { searchSkills } from "@/lib/skills";
 import { useSkillsStore } from "@/stores/skills";
 import { useUiStore } from "@/stores/ui";
 
@@ -19,17 +20,12 @@ const query = ref("");
 void store.load();
 
 const SHOWN = 100;
-const matches = computed(() => {
-    const needle = query.value.trim().toLowerCase();
-    const found = store.catalog.filter(
-        (s) =>
-            s.name.toLowerCase().includes(needle) || s.description.toLowerCase().includes(needle),
-    );
+const matches = computed(() =>
     // Chosen ones stay in reach without searching again.
-    return found.sort(
+    searchSkills(store.catalog, query.value).sort(
         (a, b) => Number(props.selected.includes(b.path)) - Number(props.selected.includes(a.path)),
-    );
-});
+    ),
+);
 const isDefault = (path: string) => store.defaults[props.projectId]?.includes(path) ?? false;
 const size = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024))} KB`;
 </script>
@@ -93,6 +89,12 @@ const size = (bytes: number) => `${Math.max(1, Math.round(bytes / 1024))} KB`;
                             <span class="text-ink block truncate">{{ skill.name }}</span>
                             <span class="text-faint line-clamp-2 text-[11px]">
                                 {{ skill.description }}
+                            </span>
+                            <span
+                                class="text-faint block font-mono text-[10px] break-all"
+                                dir="ltr"
+                            >
+                                {{ skill.path }}
                             </span>
                         </span>
                     </label>
